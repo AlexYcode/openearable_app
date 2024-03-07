@@ -17,14 +17,12 @@ class PostureRollView extends StatelessWidget {
   final String neckAssetPath;
   final AlignmentGeometry headAlignment;
 
-  const PostureRollView(
-      {Key? key,
-      required this.roll,
-      this.angleThreshold = 0,
-      required this.headAssetPath,
-      required this.neckAssetPath,
-      this.headAlignment = Alignment.center})
-      : super(key: key);
+  const PostureRollView({Key? key,
+    required this.roll,
+    this.angleThreshold = 0,
+    required this.headAssetPath,
+    required this.neckAssetPath,
+    this.headAlignment = Alignment.center}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
