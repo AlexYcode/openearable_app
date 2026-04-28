@@ -16,12 +16,18 @@ class SelectEarableView extends StatefulWidget {
     Wearable,
     SensorConfigurationProvider,
   ) startApp;
+  final Future<Widget> Function(
+    Wearable,
+    List<Wearable>,
+    SensorConfigurationProvider,
+  )? startAppWithContext;
   final List<String> supportedDevicePrefixes;
   final List<WearableCapabilityRequirement> requiredCapabilities;
 
   const SelectEarableView({
     super.key,
     required this.startApp,
+    this.startAppWithContext,
     this.supportedDevicePrefixes = const [],
     this.requiredCapabilities = const [],
   });
@@ -296,10 +302,16 @@ class _SelectEarableViewState extends State<SelectEarableView> {
     );
 
     try {
-      final app = await widget.startApp(
-        selectedWearable,
-        sensorConfigProvider,
-      );
+      final app = await (widget.startAppWithContext != null
+          ? widget.startAppWithContext!(
+              selectedWearable,
+              compatibleWearables,
+              sensorConfigProvider,
+            )
+          : widget.startApp(
+              selectedWearable,
+              sensorConfigProvider,
+            ));
 
       if (!mounted) {
         return;
