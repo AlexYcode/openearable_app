@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_earable_flutter/open_earable_flutter.dart';
+import 'package:open_wearable/apps/cadence_control/widgets/cadence_tracker_page.dart';
 import 'package:open_wearable/apps/heart_tracker/widgets/heart_tracker_page.dart';
 import 'package:open_wearable/apps/posture_tracker/model/earable_attitude_tracker.dart';
 import 'package:open_wearable/apps/posture_tracker/view/posture_tracker_view.dart';
@@ -44,6 +45,10 @@ const List<String> _postureSupportedDevices = [
 const List<String> _heartSupportedDevices = [
   "OpenEarable",
   "OpenRing",
+];
+const List<String> _cadenceSupportedDevices = [
+  "OpenEarable",
+  "Polar",
 ];
 
 Sensor? _findOpticalTemperatureSensor(List<Sensor> sensors) {
@@ -164,6 +169,160 @@ final List<AppInfo> _apps = [
           body: Center(
             child: PlatformText("No PPG Sensor Found"),
           ),
+        );
+      },
+    ),
+  ),
+  AppInfo(
+    logoPath: "lib/apps/cadence_control/assets/logo.png",
+    title: "Cadence Control",
+    description: "Running cadence with HR-guided adaptation",
+    supportedDevices: _cadenceSupportedDevices,
+    accentColor: const Color.fromARGB(255, 12, 103, 9),
+    widget: SelectEarableView(
+      supportedDevicePrefixes: _cadenceSupportedDevices,
+      startApp: (wearable, _) async {
+        // Backward-compatible fallback path if context callback is unavailable.
+        if (!wearable.hasCapability<SensorManager>()) {
+          return PlatformScaffold(
+            appBar: PlatformAppBar(
+              title: PlatformText('Cadence Control'),
+            ),
+            body: Center(
+              child: PlatformText('No sensor manager found on this wearable'),
+            ),
+          );
+        }
+
+        final sensors = wearable.requireCapability<SensorManager>().sensors;
+        Sensor? ppgSensor;
+        for (final sensor in sensors) {
+          final text = '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+          if (text.contains('photoplethysmography') ||
+              text.contains('ppg') ||
+              text.contains('pulse')) {
+            ppgSensor = sensor;
+            break;
+          }
+        }
+
+        if (ppgSensor == null) {
+          return PlatformScaffold(
+            appBar: PlatformAppBar(
+              title: PlatformText('Cadence Control'),
+            ),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: PlatformText(
+                  'Connect OpenEarable/OpenRing for PPG and IMU, then optionally pair Polar H10 for chest-strap heart rate.',
+                ),
+              ),
+            ),
+          );
+        }
+
+        Sensor? accelerometerSensor;
+        for (final sensor in sensors) {
+          final text = '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+          if (text.contains('accelerometer') || text.contains('acc')) {
+            accelerometerSensor = sensor;
+            break;
+          }
+        }
+
+        return CadenceControlPage(
+          wearable: wearable,
+          ppgSensor: ppgSensor,
+          accelerometerSensor: accelerometerSensor,
+          opticalTemperatureSensor: _findOpticalTemperatureSensor(sensors),
+        );
+      },
+      startAppWithContext: (selectedWearable, compatibleWearables, _) async {
+        Wearable? primaryWearable;
+        Sensor? ppgSensor;
+        Sensor? accelerometerSensor;
+        Sensor? opticalTemperatureSensor;
+
+        bool trySetPrimaryWearable(Wearable wearableCandidate) {
+          if (!wearableCandidate.hasCapability<SensorManager>()) {
+            return false;
+          }
+
+          final sensors = wearableCandidate.requireCapability<SensorManager>().sensors;
+          Sensor? ppgCandidate;
+          for (final sensor in sensors) {
+            final text =
+                '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+            if (text.contains('photoplethysmography') ||
+                text.contains('ppg') ||
+                text.contains('pulse')) {
+              ppgCandidate = sensor;
+              break;
+            }
+          }
+          if (ppgCandidate == null) {
+            return false;
+          }
+
+          Sensor? accelerometerCandidate;
+          for (final sensor in sensors) {
+            final text =
+                '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+            if (text.contains('accelerometer') || text.contains('acc')) {
+              accelerometerCandidate = sensor;
+              break;
+            }
+          }
+
+          primaryWearable = wearableCandidate;
+          ppgSensor = ppgCandidate;
+          accelerometerSensor = accelerometerCandidate;
+          opticalTemperatureSensor = _findOpticalTemperatureSensor(sensors);
+          return true;
+        }
+
+        // Prefer the selected wearable if it can provide PPG + IMU source data.
+        if (!trySetPrimaryWearable(selectedWearable)) {
+          for (final wearableCandidate in compatibleWearables) {
+            if (wearableCandidate.deviceId == selectedWearable.deviceId) {
+              continue;
+            }
+            if (trySetPrimaryWearable(wearableCandidate)) {
+              break;
+            }
+          }
+        }
+
+        if (primaryWearable == null || ppgSensor == null) {
+          return PlatformScaffold(
+            appBar: PlatformAppBar(
+              title: PlatformText('Cadence Control'),
+            ),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: PlatformText(
+                  'Connect OpenEarable/OpenRing for PPG and IMU, then optionally pair Polar H10 for chest-strap heart rate.',
+                ),
+              ),
+            ),
+          );
+        }
+
+        final polarCompanionWearable = compatibleWearables.where((wearable) {
+          if (wearable.deviceId == primaryWearable!.deviceId) {
+            return false;
+          }
+          return wearableNameStartsWithPrefix(wearable.name, 'Polar');
+        }).firstOrNull;
+
+        return CadenceControlPage(
+          wearable: primaryWearable!,
+          ppgSensor: ppgSensor!,
+          accelerometerSensor: accelerometerSensor,
+          opticalTemperatureSensor: opticalTemperatureSensor,
+          polarCompanionWearable: polarCompanionWearable,
         );
       },
     ),
