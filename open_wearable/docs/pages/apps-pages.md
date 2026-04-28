@@ -22,6 +22,25 @@
 - Provides:
   - Compatibility-safe wearable picker for app flows.
 
+// TODO: update
+## `CadenceTrackerPage` (`lib/apps/heart_tracker/widgets/cadence_tracker_page.dart`)
+- Needs:
+  - Constructor inputs:
+    - `wearable`
+    - `ppgSensor` (required)
+    - `accelerometer` (required, tbd)
+    - optional optical temperature sensors
+    - optional Polar HR & IMU
+  - `SensorConfigurationProvider` in scope.
+- Does:
+  - Configures required sensor streaming settings on enter.
+  - Builds generic PPG processing pipeline.
+  - Produces heart-rate/HRV/signal-quality streams for UI charts.
+  - Restores/turns off configured streaming settings on dispose (best effort).
+- Provides:
+  - Heart metrics visualization and quality feedback workflow.
+
+
 ## `HeartTrackerPage` (`lib/apps/heart_tracker/widgets/heart_tracker_page.dart`)
 - Needs:
   - Constructor inputs:
