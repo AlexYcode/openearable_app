@@ -6,12 +6,53 @@ import 'dart:math';
 
 import 'package:open_wearable/apps/cadence_control/model/band_pass_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/high_pass_filter.dart';
+import 'package:open_wearable/apps/cadence_control/model/msptd_fast_v2_detector.dart';
 
 enum PpgSignalQuality {
   unavailable,
   bad,
   fair,
   good,
+}
+
+enum PpgDetectorMode {
+  /// Use original local-maxima detector with dynamic amplitude threshold.
+  localMaxima,
+
+  /// Use MSPTD FastV2 adaptive detector for improved peak detection.
+  msptdFastV2,
+
+  /// Run both detectors and log comparison (debug only).
+  comparison,
+}
+
+/// Configuration for PPG filter behavior.
+/// Immutable and thread-safe.
+class PpgFilterConfig {
+  /// Time window in seconds for analyzing PPG waveform.
+  /// Range: [minimumWindowSeconds, ...]. Default: 8.0 seconds.
+  final double analysisWindowSeconds;
+
+  /// Minimum analysis window in seconds before vitals can be estimated.
+  /// Default: 4.0 seconds.
+  final double minimumWindowSeconds;
+
+  /// Interval in seconds between vitals reevaluation.
+  /// Default: 1.0 second.
+  final double reevaluationIntervalSeconds;
+
+  /// Detector algorithm to use for heart rate peak detection.
+  /// Default: localMaxima (existing behavior).
+  final PpgDetectorMode detectorMode;
+
+  const PpgFilterConfig({
+    this.analysisWindowSeconds = 8.0,
+    this.minimumWindowSeconds = 4.0,
+    this.reevaluationIntervalSeconds = 1.0,
+    this.detectorMode = PpgDetectorMode.localMaxima,
+  })  : assert(analysisWindowSeconds >= minimumWindowSeconds),
+        assert(minimumWindowSeconds >= 1.0),
+        assert(reevaluationIntervalSeconds >= 0.1);
 }
 
 class PpgOpticalSample {
@@ -79,6 +120,7 @@ class PpgFilter {
   final Stream<PpgTemperatureSample>? opticalTemperatureStream;
   final double sampleFreq;
   final int timestampExponent;
+  final PpgFilterConfig config;
 
   double _hrEstimate = 75.0;
   double _hrCovariance = 1.0;
@@ -109,6 +151,7 @@ class PpgFilter {
     required this.timestampExponent,
     this.motionStream,
     this.opticalTemperatureStream,
+    this.config = const PpgFilterConfig(),
   });
 
   void initialize() {
@@ -315,6 +358,86 @@ class PpgFilter {
     _hrvEstimateMs = (_hrvEstimateMs * (1.0 - _hrvSmoothingAlpha)) +
         (measurementMs * _hrvSmoothingAlpha);
     return _hrvEstimateMs;
+  }
+
+  ({double? heartRateBpm, List<int> peakTimestamps}) _estimateHeartRateWithConfiguredDetector(
+    List<_MotionAwareSample> samples, {
+    required double ticksPerSecond,
+    required double estimatedSampleFreqHz,
+  }) {
+    if (samples.length < 8) {
+      return (heartRateBpm: null, peakTimestamps: const []);
+    }
+
+    switch (config.detectorMode) {
+      case PpgDetectorMode.localMaxima:
+        return _estimateHeartRateByPeak(
+          samples,
+          ticksPerSecond: ticksPerSecond,
+          estimatedSampleFreqHz: estimatedSampleFreqHz,
+        );
+
+      case PpgDetectorMode.msptdFastV2:
+        return _estimateHeartRateWithMsptdDetector(
+          samples,
+          ticksPerSecond: ticksPerSecond,
+          estimatedSampleFreqHz: estimatedSampleFreqHz,
+        );
+
+      case PpgDetectorMode.comparison:
+        final localMaxResult = _estimateHeartRateByPeak(
+          samples,
+          ticksPerSecond: ticksPerSecond,
+          estimatedSampleFreqHz: estimatedSampleFreqHz,
+        );
+        final msptdResult = _estimateHeartRateWithMsptdDetector(
+          samples,
+          ticksPerSecond: ticksPerSecond,
+          estimatedSampleFreqHz: estimatedSampleFreqHz,
+        );
+        // Prefer MSPTD but fall back to local maxima if MSPTD fails
+        if (msptdResult.heartRateBpm != null) {
+          return msptdResult;
+        }
+        return localMaxResult;
+    }
+  }
+
+  ({double? heartRateBpm, List<int> peakTimestamps})
+      _estimateHeartRateWithMsptdDetector(
+    List<_MotionAwareSample> samples, {
+    required double ticksPerSecond,
+    required double estimatedSampleFreqHz,
+  }) {
+    if (samples.length < 8) {
+      return (heartRateBpm: null, peakTimestamps: const []);
+    }
+
+    final signal =
+        samples.map((sample) => sample.signal).toList(growable: false);
+    final safeSampleFreq =
+        estimatedSampleFreqHz.isFinite && estimatedSampleFreqHz > 0
+            ? estimatedSampleFreqHz
+            : (sampleFreq.isFinite && sampleFreq > 0 ? sampleFreq : 50.0);
+
+    const detector = MsptdFastV2Detector();
+    final peakIndices = detector.detectPeakIndices(
+      signal,
+      sampleFreqHz: safeSampleFreq,
+    );
+
+    if (peakIndices.isEmpty) {
+      return (heartRateBpm: null, peakTimestamps: const []);
+    }
+
+    final peaks = peakIndices
+        .map((index) => samples[index].timestamp)
+        .toList(growable: false);
+
+    return _estimateHeartRateFromPeakTimestamps(
+      peaks,
+      ticksPerSecond: ticksPerSecond,
+    );
   }
 
   ({double? heartRateBpm, List<int> peakTimestamps}) _estimateHeartRateByPeak(
@@ -581,9 +704,10 @@ class PpgFilter {
   Stream<PpgVitals> _createVitalsStream() async* {
     final ticksPerSecond = pow(10, -timestampExponent).toDouble();
     final ticksToMilliseconds = pow(10, timestampExponent + 3).toDouble();
-    final windowDurationTicks = 10.0 * ticksPerSecond;
-    final minimumWindowTicks = 4.0 * ticksPerSecond;
-    final evaluationPeriodTicks = max(1.0, ticksPerSecond);
+    final windowDurationTicks = config.analysisWindowSeconds * ticksPerSecond;
+    final minimumWindowTicks = config.minimumWindowSeconds * ticksPerSecond;
+    final evaluationPeriodTicks =
+        max(1.0, config.reevaluationIntervalSeconds * ticksPerSecond);
     final buffer = <_MotionAwareSample>[];
     var lastEvaluationTick = double.negativeInfinity;
 
@@ -644,7 +768,7 @@ class PpgFilter {
         buffer,
         ticksPerSecond: ticksPerSecond,
       );
-      final peakEstimate = _estimateHeartRateByPeak(
+      final peakEstimate = _estimateHeartRateWithConfiguredDetector(
         buffer,
         ticksPerSecond: ticksPerSecond,
         estimatedSampleFreqHz: effectiveSampleFreqHz,
