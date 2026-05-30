@@ -1,0 +1,357 @@
+import 'dart:collection';
+import 'dart:math';
+
+import 'package:open_wearable/apps/cadence_control/model/cadence_estimator_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_quality.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/band_pass_filter.dart';
+import 'package:open_wearable/apps/cadence_control/model/high_pass_filter.dart';
+
+class _AccelSample {
+  final int timestamp;
+  final double magnitude;
+
+  const _AccelSample({required this.timestamp, required this.magnitude});
+}
+
+/// Estimates cadence (steps per minute) from accelerometer magnitude.
+/// Uses rolling window with band-pass filtering, autocorrelation, and peak detection.
+class CadenceEstimator {
+  final CadenceEstimatorConfig config;
+  final double ticksPerSecond;
+
+  // Filters
+  late final HighPassFilter _highPassFilter;
+  late final BandPassFilter _bandPassFilter;
+
+  // Buffers
+  final ListQueue<_AccelSample> _buffer = ListQueue<_AccelSample>();
+  final ListQueue<double?> _recentCadenceEstimates = ListQueue<double?>();
+
+  // Smoothing state
+  double _lastSmoothedCadence = 0.0;
+
+  CadenceEstimator({
+    required this.config,
+    required this.ticksPerSecond,
+  }) {
+    final estimatedSampleRate = max(
+      config.fallbackSampleRateHz,
+      config.preferredSampleRateHz,
+    );
+    _highPassFilter = HighPassFilter(
+      sampleFreq: estimatedSampleRate,
+      cutoffFreq: 0.3,
+    );
+    _bandPassFilter = BandPassFilter(
+      sampleFreq: estimatedSampleRate,
+      lowCut: config.bandpassLowHz,
+      highCut: config.bandpassHighHz,
+    );
+  }
+
+  /// Process an accelerometer sample and return a cadence reading if reevaluation period elapsed.
+  /// Returns null if insufficient time has passed since last reevaluation.
+  CadenceReading? processAccelerometerSample({
+    required int timestamp,
+    required double x,
+    required double y,
+    required double z,
+  }) {
+    final magnitude = sqrt((x * x) + (y * y) + (z * z));
+
+    final sample = _AccelSample(timestamp: timestamp, magnitude: magnitude);
+    _buffer.add(sample);
+
+    // Remove samples outside the analysis window
+    final windowTicksDuration = config.windowSeconds * ticksPerSecond;
+    while (_buffer.isNotEmpty &&
+        _buffer.first.timestamp < timestamp - windowTicksDuration) {
+      _buffer.removeFirst();
+    }
+
+    // Check if we should reevaluate
+    final reevaluationTicks =
+        config.reevaluationIntervalSeconds * ticksPerSecond;
+    if (_buffer.length < 2) {
+      return null; // Not enough data
+    }
+
+    final timespanTicks =
+        (_buffer.last.timestamp - _buffer.first.timestamp).toDouble();
+    if (timespanTicks < reevaluationTicks) {
+      return null; // Not time to reevaluate yet
+    }
+
+    return _estimateCadence(timestamp);
+  }
+
+  CadenceReading _estimateCadence(int timestamp) {
+    if (_buffer.length < 8) {
+      return CadenceReading.unavailable(
+        receivedAt: DateTime.now(),
+        sourceTimestamp: timestamp,
+      );
+    }
+
+    final magnitudes =
+        _buffer.map((s) => s.magnitude).toList(growable: false);
+    final estimatedSampleRate =
+        _estimateSampleRate(magnitudes.length, timestamp);
+
+    // High-pass to remove gravity and drift
+    final highPassed = magnitudes
+        .map((m) => _highPassFilter.filter(m))
+        .toList(growable: false);
+
+    // Calculate activity level
+    final activityLevel = _estimateActivityLevel(highPassed);
+    if (activityLevel < config.minActivityLevel) {
+      return CadenceReading.unavailable(
+        receivedAt: DateTime.now(),
+        sourceTimestamp: timestamp,
+        signalActivityLevel: activityLevel,
+      );
+    }
+
+    // Band-pass filter for cadence band
+    final bandPassed =
+        highPassed.map((v) => _bandPassFilter.filter(v)).toList(growable: false);
+
+    // Autocorrelation for periodicity
+    final autocorrResult = _computeAutocorrelation(bandPassed, estimatedSampleRate);
+    final periodicityScore = autocorrResult.peakScore;
+    final autocorrCadenceSpm = autocorrResult.cadenceSpm;
+
+    if (periodicityScore < config.minPeriodicityScore) {
+      return CadenceReading.unavailable(
+        receivedAt: DateTime.now(),
+        sourceTimestamp: timestamp,
+        estimatedSampleRateHz: estimatedSampleRate,
+        periodicityScore: periodicityScore,
+        signalActivityLevel: activityLevel,
+      );
+    }
+
+    // Peak-based cadence
+    final peakCadenceSpm = _estimateCadenceFromPeaks(bandPassed, estimatedSampleRate);
+
+    // Check agreement
+    double peakAgreementError = 999.0;
+    if (peakCadenceSpm != null && autocorrCadenceSpm != null) {
+      peakAgreementError = (autocorrCadenceSpm - peakCadenceSpm).abs();
+    }
+
+    // Determine raw cadence estimate
+    double? rawCadenceSpm;
+    if (autocorrCadenceSpm != null) {
+      rawCadenceSpm = autocorrCadenceSpm;
+    } else if (peakCadenceSpm != null) {
+      rawCadenceSpm = peakCadenceSpm;
+    }
+
+    if (rawCadenceSpm == null) {
+      return CadenceReading.unavailable(
+        receivedAt: DateTime.now(),
+        sourceTimestamp: timestamp,
+        estimatedSampleRateHz: estimatedSampleRate,
+        periodicityScore: periodicityScore,
+        peakAgreementErrorSpm: peakAgreementError,
+        signalActivityLevel: activityLevel,
+      );
+    }
+
+    // Validate range
+    if (rawCadenceSpm < config.minCadenceSpm ||
+        rawCadenceSpm > config.maxCadenceSpm) {
+      return CadenceReading.unavailable(
+        receivedAt: DateTime.now(),
+        sourceTimestamp: timestamp,
+        estimatedSampleRateHz: estimatedSampleRate,
+        periodicityScore: periodicityScore,
+        peakAgreementErrorSpm: peakAgreementError,
+        signalActivityLevel: activityLevel,
+      );
+    }
+
+    // Smooth the estimate
+    final smoothedCadence = _smoothCadence(rawCadenceSpm);
+
+    // Determine quality
+    final quality = _classifyQuality(
+      periodicityScore,
+      peakAgreementError,
+      activityLevel,
+    );
+
+    return CadenceReading(
+      stepsPerMinute: smoothedCadence,
+      quality: quality,
+      receivedAt: DateTime.now(),
+      sourceTimestamp: timestamp,
+      estimatedSampleRateHz: estimatedSampleRate,
+      periodicityScore: periodicityScore,
+      peakAgreementErrorSpm: peakAgreementError,
+      signalActivityLevel: activityLevel,
+    );
+  }
+
+  double _estimateSampleRate(int sampleCount, int latestTimestamp) {
+    if (_buffer.length < 2) {
+      return config.preferredSampleRateHz;
+    }
+    final durationTicks =
+        (_buffer.last.timestamp - _buffer.first.timestamp).toDouble();
+    if (durationTicks <= 0) {
+      return config.preferredSampleRateHz;
+    }
+    final estimated = ((sampleCount - 1) * ticksPerSecond) / durationTicks;
+    if (!estimated.isFinite || estimated < 10 || estimated > 200) {
+      return config.preferredSampleRateHz;
+    }
+    return estimated;
+  }
+
+  double _estimateActivityLevel(List<double> signal) {
+    if (signal.isEmpty) return 0.0;
+    final rms = sqrt(
+      signal.map((v) => v * v).reduce((a, b) => a + b) / signal.length,
+    );
+    return min(1.0, rms / 2.0); // Normalize to [0, 1]
+  }
+
+  ({double? cadenceSpm, double peakScore}) _computeAutocorrelation(
+    List<double> signal,
+    double sampleRateHz,
+  ) {
+    if (signal.length < 8) {
+      return (cadenceSpm: null, peakScore: 0.0);
+    }
+
+    // Normalize signal
+    final mean = signal.reduce((a, b) => a + b) / signal.length;
+    final centered = signal.map((v) => v - mean).toList(growable: false);
+    final variance = centered.map((v) => v * v).reduce((a, b) => a + b) /
+        centered.length;
+    if (!variance.isFinite || variance < 1e-9) {
+      return (cadenceSpm: null, peakScore: 0.0);
+    }
+
+    final std = sqrt(variance);
+    final normalized =
+        centered.map((v) => v / std).toList(growable: false);
+
+    // Compute autocorrelation for lag range corresponding to 50-230 SPM
+    final minLagSamples = max(
+      1,
+      (sampleRateHz / (config.maxCadenceSpm / 60.0)).toInt(),
+    );
+    final maxLagSamples = max(
+      minLagSamples + 1,
+      (sampleRateHz / (config.minCadenceSpm / 60.0)).toInt(),
+    );
+
+    double bestAutocorr = -2.0;
+    int bestLag = 0;
+
+    for (var lag = minLagSamples;
+        lag <= maxLagSamples && lag < signal.length;
+        lag++) {
+      var sum = 0.0;
+      for (var i = 0; i + lag < signal.length; i++) {
+        sum += normalized[i] * normalized[i + lag];
+      }
+      final autocorr = sum / (signal.length - lag);
+      if (autocorr > bestAutocorr) {
+        bestAutocorr = autocorr;
+        bestLag = lag;
+      }
+    }
+
+    if (bestLag == 0 || bestAutocorr < 0.1) {
+      return (cadenceSpm: null, peakScore: bestAutocorr.clamp(0.0, 1.0));
+    }
+
+    final cadenceSpm = (60.0 * sampleRateHz) / bestLag;
+    return (
+      cadenceSpm: cadenceSpm,
+      peakScore: bestAutocorr.clamp(0.0, 1.0),
+    );
+  }
+
+  double? _estimateCadenceFromPeaks(List<double> signal, double sampleRateHz) {
+    if (signal.length < 8) return null;
+
+    final peaks = <int>[];
+    for (var i = 1; i < signal.length - 1; i++) {
+      if (signal[i] > signal[i - 1] && signal[i] >= signal[i + 1]) {
+        peaks.add(i);
+      }
+    }
+
+    if (peaks.length < 2) return null;
+
+    final intervals = <double>[];
+    for (var i = 1; i < peaks.length; i++) {
+      final intervalSamples = (peaks[i] - peaks[i - 1]).toDouble();
+      final intervalSeconds = intervalSamples / sampleRateHz;
+      if (intervalSeconds > 0.2 && intervalSeconds < 2.0) {
+        intervals.add(intervalSeconds);
+      }
+    }
+
+    if (intervals.isEmpty) return null;
+
+    intervals.sort();
+    final medianInterval = intervals[intervals.length ~/ 2];
+    final cadenceSpm = 60.0 / medianInterval;
+
+    if (!cadenceSpm.isFinite) return null;
+    if (cadenceSpm < 30 || cadenceSpm > 300) return null;
+
+    return cadenceSpm;
+  }
+
+  double _smoothCadence(double rawCadence) {
+    _recentCadenceEstimates.add(rawCadence);
+
+    final maxCount = max(
+      1,
+      (config.smoothingWindowSeconds /
+              (config.reevaluationIntervalSeconds))
+          .toInt(),
+    );
+    while (_recentCadenceEstimates.length > maxCount) {
+      _recentCadenceEstimates.removeFirst();
+    }
+
+    // Median
+    final sorted = [..._recentCadenceEstimates].cast<double>()..sort();
+    final medianCadence = sorted[sorted.length ~/ 2];
+
+    // EMA
+    _lastSmoothedCadence =
+        (_lastSmoothedCadence * (1.0 - config.smoothingAlpha)) +
+            (medianCadence * config.smoothingAlpha);
+
+    return _lastSmoothedCadence;
+  }
+
+  CadenceQuality _classifyQuality(
+    double periodicityScore,
+    double peakAgreementError,
+    double activityLevel,
+  ) {
+    if (periodicityScore < 0.4) return CadenceQuality.poor;
+    if (peakAgreementError > config.maxPeakAgreementErrorSpm * 2) {
+      return CadenceQuality.poor;
+    }
+    if (peakAgreementError > config.maxPeakAgreementErrorSpm) {
+      return CadenceQuality.fair;
+    }
+    if (periodicityScore > 0.7 && activityLevel > 0.2) {
+      return CadenceQuality.good;
+    }
+    return CadenceQuality.fair;
+  }
+}
