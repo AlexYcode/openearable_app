@@ -27,7 +27,7 @@ enum PpgDetectorMode {
 }
 
 /// Configuration for PPG filter behavior.
-/// Immutable and thread-safe.
+/// Immutable and safe to share (pure data object).
 class PpgFilterConfig {
   /// Time window in seconds for analyzing PPG waveform.
   /// Range: [minimumWindowSeconds, ...]. Default: 8.0 seconds.

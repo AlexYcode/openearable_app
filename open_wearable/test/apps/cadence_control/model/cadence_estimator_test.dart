@@ -98,9 +98,10 @@ void main() {
         }
       }
       expect(
-        readingReceived, 
+        readingReceived,
         isTrue,
-        reason: 'Should receive at least one reading indicating unavailable quality',);
+        reason: 'Should produce at least one reading',
+      );
     });
   });
 
@@ -322,9 +323,9 @@ void main() {
         }
       }
       expect(
-        readingFound, 
+        readingFound,
         isTrue,
-        reason: 'Should produce a reading after sample rate switch',
+        reason: 'Should produce reading after sample rate switch',
       );
     });
   });
