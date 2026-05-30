@@ -67,6 +67,7 @@ lib/generated_plugin_registrant.dart
 
 ### Linux ###
 *~
+**/linux/**/[Gg]enerated*
 
 # temporary files which can be created if a process still has a handle open of a deleted file
 .fuse_hidden*
@@ -85,6 +86,7 @@ lib/generated_plugin_registrant.dart
 .DS_Store
 .AppleDouble
 .LSOverride
+**/macos/**/[Gg]enerated*
 
 # Icon must end with two \r
 Icon
@@ -139,6 +141,7 @@ Thumbs.db
 Thumbs.db:encryptable
 ehthumbs.db
 ehthumbs_vista.db
+**/windows/**/[Gg]enerated*
 
 # Dump file
 *.stackdump
@@ -158,4 +161,8 @@ $RECYCLE.BIN/
 
 # Windows shortcuts
 *.lnk
+
+# Development Tools files
 open_wearable/devtools_options.yaml
+
+

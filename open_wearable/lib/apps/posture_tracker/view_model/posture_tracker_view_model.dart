@@ -21,7 +21,7 @@ class PostureTrackerViewModel with ChangeNotifier {
     //     notifyListeners();
     //   }
     // };
-    //TODO: Implement the didChangeAvailability function
+    //TO DO: Implement the didChangeAvailability function
 
     _attitudeTracker.listen((attitude) {
       _attitude = Attitude(

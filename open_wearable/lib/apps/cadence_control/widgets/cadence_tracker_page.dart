@@ -404,6 +404,15 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     return 'Zone 5';
   }
 
+  /*If no HR_max is available, use a default formula: 
+    different formulas:
+      Haskell & Fox: HRmax = 220 - age
+      Tanaka, Monahan, Seals: HRmax = 208 - (0.7 * age)
+      Inbar: HRmax = 205.8 - (0.685 * age)
+      Neshkov: HRmax = 211 - (0.64 * age)
+      Oakland nonlinear: HRmax = 192 - (0.007 * age^2)
+   */
+
   @override
   Widget build(BuildContext context) {
     final displayPpgSignalStream = _displayPpgSignalStream;
@@ -465,6 +474,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             final bpm = snapshot.data;
             return _MetricCard(
               title: 'Current Heart Rate',
+              subtitle: 'Beats Per Minute (BPM)', 
               icon: Icons.favorite_rounded,
               value:
                   bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
@@ -475,6 +485,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         const SizedBox(height: 12),
         const _MetricCard(
           title: 'Cadence',
+          subtitle: 'Steps Per Minute (SPM) - placeholder until cadence algorithm is added in later milestones',
           icon: Icons.directions_run,
           value: '--',
           unit: 'SPM',
@@ -491,13 +502,14 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               icon: Icons.flag_rounded,
               value: zone,
               unit: '',
+              subtitle: 'Heart-Rate Zone',
             );
           },
         ),
         const SizedBox(height: 12),
         _SignalPanelCard(
           title: 'OpenEarable PPG Baseline (filtered)',
-          subtitle: 'Live PPG, with band-pass filter (0.5-3.2 Hz); baseline optical heart-rate signal while cadence and '
+          subtitle: 'Live PPG, with band-pass filter (0.5-3.2 Hz); baseline optical heart-rate signal'
               'dual-HR overlays are added in later milestones.',
           icon: Icons.show_chart_rounded,
           chartStream: displayPpgSignalStream,
@@ -535,6 +547,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
 
 class _MetricCard extends StatelessWidget {
   final String title;
+  final String subtitle;
   final IconData icon;
   final String value;
   final String unit;
@@ -543,7 +556,8 @@ class _MetricCard extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.value,
-    required this.unit,
+    required this.unit, 
+    required this.subtitle,
   });
 
   @override
