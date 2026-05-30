@@ -360,7 +360,8 @@ class PpgFilter {
     return _hrvEstimateMs;
   }
 
-  ({double? heartRateBpm, List<int> peakTimestamps}) _estimateHeartRateWithConfiguredDetector(
+  ({double? heartRateBpm, List<int> peakTimestamps})
+      _estimateHeartRateWithConfiguredDetector(
     List<_MotionAwareSample> samples, {
     required double ticksPerSecond,
     required double estimatedSampleFreqHz,

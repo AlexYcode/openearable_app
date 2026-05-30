@@ -8,5 +8,6 @@ enum CadenceQuality {
 extension CadenceQualityX on CadenceQuality {
   bool get isValid => this != CadenceQuality.unavailable;
 
-  bool get canControl => this == CadenceQuality.good || this == CadenceQuality.fair;
+  bool get canControl =>
+      this == CadenceQuality.good || this == CadenceQuality.fair;
 }

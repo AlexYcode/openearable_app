@@ -181,7 +181,16 @@ void main() {
     test('handles single peak', () {
       const detector = MsptdFastV2Detector();
       final samples = <double>[
-        0.0, 0.1, 0.3, 0.5, 1.0, 0.5, 0.3, 0.1, 0.0, 0.0,
+        0.0,
+        0.1,
+        0.3,
+        0.5,
+        1.0,
+        0.5,
+        0.3,
+        0.1,
+        0.0,
+        0.0,
       ];
 
       final peaks = detector.detectPeakIndices(
@@ -197,7 +206,14 @@ void main() {
     test('handles NaN values in signal', () {
       const detector = MsptdFastV2Detector();
       final samples = <double>[
-        0.0, 0.5, double.nan, 0.5, 1.0, 0.5, 0.0, 0.0,
+        0.0,
+        0.5,
+        double.nan,
+        0.5,
+        1.0,
+        0.5,
+        0.0,
+        0.0,
       ];
       samples.addAll(List<double>.filled(50, 0.5));
 
