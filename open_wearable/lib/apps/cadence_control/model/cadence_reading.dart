@@ -37,16 +37,17 @@ class CadenceReading {
   });
 
   /// Construct an unavailable reading (motion detected but no valid cadence).
+  /// [stepsPerMinute] is always null for unavailable readings.
   const CadenceReading.unavailable({
     required this.receivedAt,
     required this.sourceTimestamp,
-    this.stepsPerMinute,
     this.quality = CadenceQuality.unavailable,
     this.estimatedSampleRateHz = 50.0,
     this.periodicityScore = 0.0,
     this.peakAgreementErrorSpm = 999.0,
     this.signalActivityLevel = 0.0,
-  });
+  })  : stepsPerMinute = null,
+        assert(quality == CadenceQuality.unavailable);
 
   /// True if this reading can be used for tempo control.
   bool get isControllerEligible => quality.canControl && stepsPerMinute != null;

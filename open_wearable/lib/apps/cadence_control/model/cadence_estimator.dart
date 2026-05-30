@@ -21,12 +21,16 @@ class CadenceEstimator {
   final double ticksPerSecond;
 
   // Filters
-  late final HighPassFilter _highPassFilter;
-  late final BandPassFilter _bandPassFilter;
+  late HighPassFilter _highPassFilter;
+  late BandPassFilter _bandPassFilter;
+  late double _lastFilterSampleRate;
 
   // Buffers
   final ListQueue<_AccelSample> _buffer = ListQueue<_AccelSample>();
   final ListQueue<double?> _recentCadenceEstimates = ListQueue<double?>();
+
+  // Evaluation gating
+  int _lastEvaluationTimestamp = 0;
 
   // Smoothing state
   double _lastSmoothedCadence = 0.0;
@@ -39,15 +43,30 @@ class CadenceEstimator {
       config.fallbackSampleRateHz,
       config.preferredSampleRateHz,
     );
+    _lastFilterSampleRate = estimatedSampleRate;
+    _initializeFilters(estimatedSampleRate);
+  }
+
+  void _initializeFilters(double sampleRateHz) {
     _highPassFilter = HighPassFilter(
-      sampleFreq: estimatedSampleRate,
+      sampleFreq: sampleRateHz,
       cutoffFreq: 0.3,
     );
     _bandPassFilter = BandPassFilter(
-      sampleFreq: estimatedSampleRate,
+      sampleFreq: sampleRateHz,
       lowCut: config.bandpassLowHz,
       highCut: config.bandpassHighHz,
     );
+    _lastFilterSampleRate = sampleRateHz;
+  }
+
+  /// Rebuild filters if sample rate deviates significantly (>10% hysteresis).
+  void _updateFiltersIfNeeded(double estimatedSampleRate) {
+    final deviation = (estimatedSampleRate - _lastFilterSampleRate).abs() /
+        _lastFilterSampleRate;
+    if (deviation > 0.1) {
+      _initializeFilters(estimatedSampleRate);
+    }
   }
 
   /// Process an accelerometer sample and return a cadence reading if reevaluation period elapsed.
@@ -77,12 +96,12 @@ class CadenceEstimator {
       return null; // Not enough data
     }
 
-    final timespanTicks =
-        (_buffer.last.timestamp - _buffer.first.timestamp).toDouble();
-    if (timespanTicks < reevaluationTicks) {
+    final timeSinceLastEvaluation = timestamp - _lastEvaluationTimestamp;
+    if (timeSinceLastEvaluation < reevaluationTicks) {
       return null; // Not time to reevaluate yet
     }
 
+    _lastEvaluationTimestamp = timestamp;
     return _estimateCadence(timestamp);
   }
 
@@ -94,10 +113,12 @@ class CadenceEstimator {
       );
     }
 
-    final magnitudes =
-        _buffer.map((s) => s.magnitude).toList(growable: false);
+    final magnitudes = _buffer.map((s) => s.magnitude).toList(growable: false);
     final estimatedSampleRate =
         _estimateSampleRate(magnitudes.length, timestamp);
+
+    // Rebuild filters if sample rate has changed significantly (with hysteresis)
+    _updateFiltersIfNeeded(estimatedSampleRate);
 
     // High-pass to remove gravity and drift
     final highPassed = magnitudes
@@ -115,11 +136,13 @@ class CadenceEstimator {
     }
 
     // Band-pass filter for cadence band
-    final bandPassed =
-        highPassed.map((v) => _bandPassFilter.filter(v)).toList(growable: false);
+    final bandPassed = highPassed
+        .map((v) => _bandPassFilter.filter(v))
+        .toList(growable: false);
 
     // Autocorrelation for periodicity
-    final autocorrResult = _computeAutocorrelation(bandPassed, estimatedSampleRate);
+    final autocorrResult =
+        _computeAutocorrelation(bandPassed, estimatedSampleRate);
     final periodicityScore = autocorrResult.peakScore;
     final autocorrCadenceSpm = autocorrResult.cadenceSpm;
 
@@ -134,7 +157,8 @@ class CadenceEstimator {
     }
 
     // Peak-based cadence
-    final peakCadenceSpm = _estimateCadenceFromPeaks(bandPassed, estimatedSampleRate);
+    final peakCadenceSpm =
+        _estimateCadenceFromPeaks(bandPassed, estimatedSampleRate);
 
     // Check agreement
     double peakAgreementError = 999.0;
@@ -231,15 +255,14 @@ class CadenceEstimator {
     // Normalize signal
     final mean = signal.reduce((a, b) => a + b) / signal.length;
     final centered = signal.map((v) => v - mean).toList(growable: false);
-    final variance = centered.map((v) => v * v).reduce((a, b) => a + b) /
-        centered.length;
+    final variance =
+        centered.map((v) => v * v).reduce((a, b) => a + b) / centered.length;
     if (!variance.isFinite || variance < 1e-9) {
       return (cadenceSpm: null, peakScore: 0.0);
     }
 
     final std = sqrt(variance);
-    final normalized =
-        centered.map((v) => v / std).toList(growable: false);
+    final normalized = centered.map((v) => v / std).toList(growable: false);
 
     // Compute autocorrelation for lag range corresponding to 50-230 SPM
     final minLagSamples = max(
@@ -317,8 +340,7 @@ class CadenceEstimator {
 
     final maxCount = max(
       1,
-      (config.smoothingWindowSeconds /
-              (config.reevaluationIntervalSeconds))
+      (config.smoothingWindowSeconds / (config.reevaluationIntervalSeconds))
           .toInt(),
     );
     while (_recentCadenceEstimates.length > maxCount) {

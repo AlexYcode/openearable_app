@@ -83,6 +83,7 @@ void main() {
       );
 
       // Feed very low amplitude samples (standing)
+      var readingReceived = false;
       for (var i = 0; i < 200; i++) {
         final result = estimator.processAccelerometerSample(
           timestamp: i * 2, // 50 Hz sampling
@@ -92,9 +93,15 @@ void main() {
         );
         if (result != null) {
           expect(result.quality, equals(CadenceQuality.unavailable));
-          return;
+          readingReceived = true;
+          break;
         }
       }
+      expect(
+        readingReceived,
+        isTrue,
+        reason: 'Should produce at least one reading',
+      );
     });
   });
 
@@ -293,6 +300,7 @@ void main() {
       }
 
       // Switch to 25 Hz (4 ticks/sample)
+      var readingFound = false;
       for (var i = 0; i < 200; i++) {
         final t = (300 + i) / 25.0;
         final magnitude = 1.0 + sin(2 * pi * 1.5 * t);
@@ -310,9 +318,15 @@ void main() {
             result.stepsPerMinute! > 50 && result.stepsPerMinute! < 230,
             isTrue,
           );
-          return;
+          readingFound = true;
+          break;
         }
       }
+      expect(
+        readingFound,
+        isTrue,
+        reason: 'Should produce reading after sample rate switch',
+      );
     });
   });
 
@@ -370,8 +384,8 @@ void main() {
         }
       }
 
-      expect(result1, isNotNull,);
-      expect(result2, isNotNull,);
+      expect(result1, isNotNull);
+      expect(result2, isNotNull);
       if (result1 != null && result2 != null) {
         expect(
           (result1.stepsPerMinute! - result2.stepsPerMinute!).abs(),
