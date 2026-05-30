@@ -120,8 +120,7 @@ void main() {
       var foundGoodEstimate = false;
       for (var i = 0; i < 800; i++) {
         final t = i / sampleRateHz;
-        final magnitude =
-            1.0 + 0.5 * sin(2 * pi * cadenceFreqHz * t);
+        final magnitude = 1.0 + 0.5 * sin(2 * pi * cadenceFreqHz * t);
 
         final result = estimator.processAccelerometerSample(
           timestamp: i * 2, // 2 ticks per sample
@@ -203,8 +202,7 @@ void main() {
           z: 0.0 + (random.nextDouble() - 0.5) * 0.02,
         );
 
-        if (result != null &&
-            result.quality != CadenceQuality.unavailable) {
+        if (result != null && result.quality != CadenceQuality.unavailable) {
           // Should not get good estimates from standing
           expect(
             result.quality == CadenceQuality.poor ||
