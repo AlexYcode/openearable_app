@@ -26,7 +26,7 @@ import 'package:provider/provider.dart';
 class CadenceControlPage extends StatefulWidget {
   final Wearable wearable;
   final Wearable? polarCompanionWearable;
-  final Sensor ppgSensor;
+  final Sensor? ppgSensor;
   final Sensor? accelerometerSensor;
   final Sensor? opticalTemperatureSensor;
 
@@ -34,7 +34,7 @@ class CadenceControlPage extends StatefulWidget {
     super.key,
     required this.wearable,
     this.polarCompanionWearable,
-    required this.ppgSensor,
+    this.ppgSensor,
     this.accelerometerSensor,
     this.opticalTemperatureSensor,
   });
@@ -48,8 +48,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   Stream<(int, double)>? _displayPpgSignalStream;
   Stream<double?>? _heartRateStream;
   Stream<PpgSignalQuality>? _signalQualityStream;
+  Stream<SelectedHeartRateReading>? _selectedHeartRateStream;
   Stream<CadenceReading>? _cadenceReadingStream;
   SensorConfigurationProvider? _sensorConfigProvider;
+  DualHrService? _dualHrService;
   StreamController<CadenceReading>? _cadenceReadingController;
   StreamSubscription<PpgMotionSample>? _cadenceMotionSubscription;
   CadenceProfileSettings _settings = const CadenceProfileSettings.defaults();
@@ -137,6 +139,31 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final accelerometerSensor = widget.accelerometerSensor;
     final opticalTemperatureSensor = widget.opticalTemperatureSensor;
 
+    // If no PPG sensor, we can only display HR data (no cadence, no PPG signal)
+    if (ppgSensor == null) {
+      // Polar-only mode: setup dual HR service only
+      Stream<HeartRateReading>? polarHrReadingStream;
+      DualHrService? dualHrService;
+      Stream<SelectedHeartRateReading>? selectedHeartRateStream;
+
+      if (widget.polarCompanionWearable != null) {
+        polarHrReadingStream =
+            _buildPolarHeartRateStream(widget.polarCompanionWearable!);
+        dualHrService = DualHrService(
+          openEarableHrStream: Stream.empty(), // No OpenEarable HR in Polar-only mode
+          polarHrStream: polarHrReadingStream,
+        );
+        selectedHeartRateStream = dualHrService.selectedControllerHr;
+      }
+
+      setState(() {
+        _selectedHeartRateStream = selectedHeartRateStream;
+        _dualHrService = dualHrService;
+      });
+      return;
+    }
+
+    // PPG available: full pipeline with cadence estimation and dual HR
     final sampleFreq = _configureSensorForStreaming(
       ppgSensor,
       configProvider,
@@ -578,7 +605,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
     return 'Zone 5';
   }
-  
+
   /*If no HR_max is available, use a default formula: 
     different formulas:
       Haskell & Fox: HRmax = 220 - age
@@ -696,6 +723,15 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final selectedHeartRateStream = _selectedHeartRateStream;
     final signalQualityStream = _signalQualityStream;
     final cadenceReadingStream = _cadenceReadingStream;
+    // In Polar-only mode: only need heartRateStream and selectedHeartRateStream
+    // In PPG mode: need all PPG-derived streams plus HR/cadence
+    final isPolarOnlyMode = widget.ppgSensor == null;
+    final isReady = isPolarOnlyMode
+        ? heartRateStream != null && selectedHeartRateStream != null
+        : displayPpgSignalStream != null &&
+            heartRateStream != null &&
+            signalQualityStream != null;
+
     return PlatformScaffold(
       appBar: PlatformAppBar(
         title: PlatformText('Cadence Control'),
@@ -706,9 +742,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         ],
       ),
-      body: displayPpgSignalStream == null ||
-              heartRateStream == null ||
-              signalQualityStream == null
+      body: !isReady
           ? const Center(child: PlatformCircularProgressIndicator())
           : _buildContent(
               context,
@@ -723,9 +757,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
 
   Widget _buildContent(
     BuildContext context,
-    Stream<(int, double)> displayPpgSignalStream,
-    Stream<double?> heartRateStream,
-    Stream<PpgSignalQuality> signalQualityStream,
+    Stream<(int, double)>? displayPpgSignalStream,
+    Stream<double?>? heartRateStream,
+    Stream<PpgSignalQuality>? signalQualityStream,
     Stream<CadenceReading>? cadenceReadingStream,
     Stream<SelectedHeartRateReading>? selectedHeartRateStream,
   ) {
@@ -758,29 +792,31 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           onFaster: _fasterAudio,
         ),
         const SizedBox(height: 12),
-        StreamBuilder<PpgSignalQuality>(
-          stream: signalQualityStream,
-          initialData: PpgSignalQuality.unavailable,
-          builder: (context, snapshot) {
-            final quality = snapshot.data ?? PpgSignalQuality.unavailable;
-            return _SignalQualityCard(quality: quality);
-          },
-        ),
-        const SizedBox(height: 12),
-        StreamBuilder<double?>(
-          stream: heartRateStream,
-          builder: (context, snapshot) {
-            final bpm = snapshot.data;
-            return _MetricCard(
+        if (signalQualityStream != null)
+          StreamBuilder<PpgSignalQuality>(
+            stream: signalQualityStream,
+            initialData: PpgSignalQuality.unavailable,
+            builder: (context, snapshot) {
+              final quality = snapshot.data ?? PpgSignalQuality.unavailable;
+              return _SignalQualityCard(quality: quality);
+            },
+          ),
+        if (signalQualityStream != null) const SizedBox(height: 12),
+        if (heartRateStream != null)
+          StreamBuilder<double?>(
+            stream: heartRateStream,
+            builder: (context, snapshot) {
+              final bpm = snapshot.data;
+              return _MetricCard(
                 title: 'OpenEarable Heart Rate',
-              subtitle: 'Beats Per Minute (BPM)',
-              icon: Icons.favorite_rounded,
-              value:
-                  bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
-              unit: 'BPM',
-            );
-          },
-        ),
+                subtitle: 'Beats Per Minute (BPM)',
+                icon: Icons.favorite_rounded,
+                value:
+                    bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
+                unit: 'BPM',
+              );
+            },
+          ),
         const SizedBox(height: 12),
         if (selectedHeartRateStream != null)
           _DualHrCard(
@@ -789,33 +825,35 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         const SizedBox(height: 12),
         if (heartRateStream != null)
-        StreamBuilder<double?>(
-          stream: heartRateStream,
-          builder: (context, snapshot) {
-            final bpm = snapshot.data;
-            final zone =
-                bpm != null && bpm.isFinite ? _heartRateZoneLabel(bpm) : '--';
-            return _MetricCard(
-              title: 'Heart-Rate Zone',
-              icon: Icons.flag_rounded,
-              value: zone,
-              unit: '',
-              subtitle: 'Heart-Rate Zone',
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        _SignalPanelCard(
-          title: 'OpenEarable PPG Baseline (filtered)',
-          subtitle:
-              'Live PPG, with band-pass filter (0.5-3.2 Hz); baseline optical heart-rate signal',
-          icon: Icons.show_chart_rounded,
-          chartStream: displayPpgSignalStream,
-          timestampExponent: widget.ppgSensor.timestampExponent,
-          fixedMeasureMin: null,
-          fixedMeasureMax: null,
-        ),
-        const SizedBox(height: 12),
+          StreamBuilder<double?>(
+            stream: heartRateStream,
+            builder: (context, snapshot) {
+              final bpm = snapshot.data;
+              final zone =
+                  bpm != null && bpm.isFinite ? _heartRateZoneLabel(bpm) : '--';
+              return _MetricCard(
+                title: 'Heart-Rate Zone',
+                icon: Icons.flag_rounded,
+                value: zone,
+                unit: '',
+                subtitle: 'Heart-Rate Zone',
+              );
+            },
+          ),
+        if (displayPpgSignalStream != null) ...[
+          const SizedBox(height: 12),
+          _SignalPanelCard(
+            title: 'OpenEarable PPG Baseline (filtered)',
+            subtitle:
+                'Live PPG, with band-pass filter (0.5-3.2 Hz); baseline optical heart-rate signal',
+            icon: Icons.show_chart_rounded,
+            chartStream: displayPpgSignalStream,
+            timestampExponent: widget.ppgSensor!.timestampExponent,
+            fixedMeasureMin: null,
+            fixedMeasureMax: null,
+          ),
+          const SizedBox(height: 12),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
