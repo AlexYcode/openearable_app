@@ -197,8 +197,7 @@ final List<AppInfo> _apps = [
         final sensors = wearable.requireCapability<SensorManager>().sensors;
         Sensor? ppgSensor;
         for (final sensor in sensors) {
-          final text =
-              '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+          final text = '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
           if (text.contains('photoplethysmography') ||
               text.contains('ppg') ||
               text.contains('pulse')) {
@@ -225,8 +224,7 @@ final List<AppInfo> _apps = [
 
         Sensor? accelerometerSensor;
         for (final sensor in sensors) {
-          final text =
-              '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+          final text = '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
           if (text.contains('accelerometer') || text.contains('acc')) {
             accelerometerSensor = sensor;
             break;
@@ -251,8 +249,7 @@ final List<AppInfo> _apps = [
             return false;
           }
 
-          final sensors =
-              wearableCandidate.requireCapability<SensorManager>().sensors;
+          final sensors = wearableCandidate.requireCapability<SensorManager>().sensors;
           Sensor? ppgCandidate;
           for (final sensor in sensors) {
             final text =
