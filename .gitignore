@@ -165,4 +165,6 @@ $RECYCLE.BIN/
 # Development Tools files
 open_wearable/devtools_options.yaml
 
+# Development files
+myDevFiles/
 
