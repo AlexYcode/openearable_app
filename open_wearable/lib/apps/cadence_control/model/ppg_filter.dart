@@ -48,7 +48,7 @@ class PpgFilterConfig {
     this.analysisWindowSeconds = 8.0,
     this.minimumWindowSeconds = 4.0,
     this.reevaluationIntervalSeconds = 1.0,
-    this.detectorMode = PpgDetectorMode.localMaxima,
+    this.detectorMode = PpgDetectorMode.msptdFastV2,
   })  : assert(analysisWindowSeconds >= minimumWindowSeconds),
         assert(minimumWindowSeconds >= 1.0),
         assert(reevaluationIntervalSeconds >= 0.1);

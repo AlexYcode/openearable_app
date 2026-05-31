@@ -165,4 +165,10 @@ $RECYCLE.BIN/
 # Development Tools files
 open_wearable/devtools_options.yaml
 
+# Flutter auto-generated plugin registrants (Linux, macOS, Windows)
+**/flutter/generated_plugin_registrant.*
+**/flutter/generated_plugins.cmake
+**/Flutter/GeneratedPluginRegistrant.*
 
+# Development files
+myDevFiles/
