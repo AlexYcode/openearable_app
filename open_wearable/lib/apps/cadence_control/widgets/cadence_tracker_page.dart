@@ -4,12 +4,15 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:open_earable_flutter/open_earable_flutter.dart';
+import 'package:open_wearable/apps/cadence_control/model/dual_hr_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_estimator.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_estimator_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_quality.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
+import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/cadence_settings_page.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/rowling_chart.dart';
 import 'package:open_wearable/models/wearable_display_group.dart';
@@ -183,10 +186,39 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       ppgFilter.dispose();
       return;
     }
+
+    final rawHeartRateStream = ppgFilter.heartRateStream.asBroadcastStream();
+    Stream<HeartRateReading>? openEarableHrReadingStream;
+    Stream<HeartRateReading>? polarHrReadingStream;
+    DualHrService? dualHrService;
+    Stream<SelectedHeartRateReading>? selectedHeartRateStream;
+    if (widget.polarCompanionWearable != null) {
+      openEarableHrReadingStream = rawHeartRateStream
+          .map(
+            (bpm) => _buildHeartRateReading(
+              bpm,
+              sourceTimestamp: DateTime.now().millisecondsSinceEpoch,
+              highQuality: bpm != null && bpm.isFinite,
+            ),
+          )
+          .asBroadcastStream();
+      
+      // Wire the real Polar H10 HeartRateSensor stream
+      polarHrReadingStream =
+          _buildPolarHeartRateStream(widget.polarCompanionWearable!);
+      
+      dualHrService = DualHrService(
+        openEarableHrStream: openEarableHrReadingStream,
+        polarHrStream: polarHrReadingStream,
+      );
+      selectedHeartRateStream = dualHrService.selectedControllerHr;
+    }
     setState(() {
       _displayPpgSignalStream = ppgFilter.displaySignalStream;
-      _heartRateStream = ppgFilter.heartRateStream;
+      _heartRateStream = rawHeartRateStream;
       _signalQualityStream = ppgFilter.signalQualityStream;
+      _selectedHeartRateStream = selectedHeartRateStream;
+      _dualHrService = dualHrService;
       _ppgFilter = ppgFilter;
     });
   }
@@ -199,6 +231,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
     unawaited(_cadenceMotionSubscription?.cancel());
     unawaited(_cadenceReadingController?.close());
+    _dualHrService?.dispose();
     _ppgFilter?.dispose();
     super.dispose();
   }
@@ -491,10 +524,76 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
   }
 
+  HeartRateReading _buildHeartRateReading(
+    double? bpm, {
+    required int sourceTimestamp,
+    required bool highQuality,
+  }) {
+    final now = DateTime.now();
+    if (bpm == null || !bpm.isFinite) {
+      return HeartRateReading.unavailable(
+        sourceTimestamp: sourceTimestamp,
+        receivedAt: now,
+      );
+    }
+
+    return HeartRateReading(
+      beatsPerMinute: bpm,
+      sourceTimestamp: sourceTimestamp,
+      receivedAt: now,
+      isFresh: true,
+      isHighQuality: highQuality,
+    );
+  }
+
+  /// Builds a Polar H10 heart rate reading stream by extracting the real
+  /// HeartRateSensor from the Polar wearable and converting the sensor values.
+  Stream<HeartRateReading> _buildPolarHeartRateStream(Wearable polarWearable) {
+    try {
+      // Extract the SensorManager capability from the Polar wearable
+      if (!polarWearable.hasCapability<SensorManager>()) {
+        return Stream.empty();
+      }
+
+      final sensorManager =
+          polarWearable.requireCapability<SensorManager>();
+      final sensors = sensorManager.sensors;
+
+      // Find the HeartRateSensor among available sensors
+      HeartRateSensor? hrSensor;
+      for (final sensor in sensors) {
+        if (sensor is HeartRateSensor) {
+          hrSensor = sensor;
+          break;
+        }
+      }
+
+      if (hrSensor == null) {
+        return Stream.empty();
+      }
+
+      // Convert HeartRateSensorValue stream to HeartRateReading stream
+      return hrSensor.sensorStream
+          .map<HeartRateReading>((sensorValue) {
+            final bpm = sensorValue.heartRateBpm.toDouble();
+            return _buildHeartRateReading(
+              bpm,
+              sourceTimestamp: sensorValue.timestamp,
+              highQuality: true,
+            );
+          })
+          .asBroadcastStream();
+    } catch (e) {
+      // If sensor extraction fails, return empty stream
+      return Stream.empty();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final displayPpgSignalStream = _displayPpgSignalStream;
     final heartRateStream = _heartRateStream;
+    final selectedHeartRateStream = _selectedHeartRateStream;
     final signalQualityStream = _signalQualityStream;
     final cadenceReadingStream = _cadenceReadingStream;
     return PlatformScaffold(
@@ -517,6 +616,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               heartRateStream,
               signalQualityStream,
               cadenceReadingStream,
+              selectedHeartRateStream,
             ),
     );
   }
@@ -527,6 +627,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     Stream<double?> heartRateStream,
     Stream<PpgSignalQuality> signalQualityStream,
     Stream<CadenceReading>? cadenceReadingStream,
+    Stream<SelectedHeartRateReading>? selectedHeartRateStream,
   ) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
@@ -559,7 +660,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           builder: (context, snapshot) {
             final bpm = snapshot.data;
             return _MetricCard(
-              title: 'Current Heart Rate',
+                title: 'OpenEarable Heart Rate',
               subtitle: 'Beats Per Minute (BPM)',
               icon: Icons.favorite_rounded,
               value:
@@ -569,6 +670,13 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           },
         ),
         const SizedBox(height: 12),
+        if (selectedHeartRateStream != null)
+          _DualHrCard(
+            selectedHeartRateStream: selectedHeartRateStream,
+            hasPolarCompanion: widget.polarCompanionWearable != null,
+          ),
+        const SizedBox(height: 12),
+        if (heartRateStream != null)
         StreamBuilder<double?>(
           stream: heartRateStream,
           builder: (context, snapshot) {
@@ -897,6 +1005,174 @@ class _CadenceMetricChip extends StatelessWidget {
                 ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DualHrCard extends StatelessWidget {
+  final Stream<SelectedHeartRateReading>? selectedHeartRateStream;
+  final bool hasPolarCompanion;
+
+  const _DualHrCard({
+    required this.selectedHeartRateStream,
+    required this.hasPolarCompanion,
+  });
+
+  String _sourceLabel(HrSource source) {
+    switch (source) {
+      case HrSource.none:
+        return 'None';
+      case HrSource.openEarable:
+        return 'OpenEarable';
+      case HrSource.polar:
+        return 'Polar';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.compare_arrows_rounded,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Dual HR (testing)',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              hasPolarCompanion
+                  ? 'OpenEarable PPG and a Polar H10 ECG are connected through the dual-HR selector.'
+                  : 'Polar companion not connected yet; dual-HR testing is unavailable.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+            ),
+            const SizedBox(height: 10),
+            StreamBuilder<SelectedHeartRateReading>(
+              stream: selectedHeartRateStream,
+              initialData: const SelectedHeartRateReading.holdNoValidHr(
+                reason: 'Waiting for HR streams...',
+              ),
+              builder: (context, snapshot) {
+                final selected = snapshot.data;
+                if (selected == null) {
+                  return const SizedBox.shrink();
+                }
+
+                final bpm = selected.beatsPerMinute;
+                final sourceLabel = _sourceLabel(selected.source);
+                final sourceColor = selected.source == HrSource.polar
+                    ? Colors.green.shade700
+                    : selected.source == HrSource.openEarable
+                        ? Colors.blue.shade700
+                        : colorScheme.onSurfaceVariant;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              bpm != null && bpm.isFinite
+                                  ? bpm.toStringAsFixed(0)
+                                  : '--',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            Text(
+                              'Selected heart rate',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelMedium
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: sourceColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            sourceLabel,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(
+                                  color: sourceColor,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      selected.reason,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _CadenceMetricChip(
+                          label: 'OpenEarable',
+                          value: selected.openEarableReading?.beatsPerMinute
+                                  ?.toStringAsFixed(0) ??
+                              '--',
+                        ),
+                        _CadenceMetricChip(
+                          label: 'Polar',
+                          value: selected.polarReading?.beatsPerMinute
+                                  ?.toStringAsFixed(0) ??
+                              '--',
+                        ),
+                        _CadenceMetricChip(
+                          label: 'Delta',
+                          value: selected.hrDifferenceBpm != null
+                              ? '${selected.hrDifferenceBpm!.toStringAsFixed(1)} BPM'
+                              : '--',
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
