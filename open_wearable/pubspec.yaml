@@ -65,6 +65,7 @@ dependencies:
   path: ^1.9.1
   web: ^1.1.1
   http: ^1.6.0
+  just_audio: ^0.9.36
   flutter_slider_drawer: ^3.0.2
 
 dev_dependencies:
@@ -115,6 +116,7 @@ flutter:
     - lib/assets/devices/phone-app.png
     - lib/assets/fonts/OFL.txt
     - lib/apps/cadence_control/assets/
+    - lib/apps/cadence_control/assets/audiofiles/
     - android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
   # An image asset can refer to one or more resolution-specific "variants", seeq
