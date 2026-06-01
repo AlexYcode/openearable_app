@@ -78,6 +78,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   Future<void> _initializeAudioPlayback() async {
     final controller = AudioController();
     _audioController = controller;
+    controller.initialize();
 
     _audioTrackSubscription = controller.currentTrackStream.listen((track) {
       if (!mounted) {
