@@ -57,6 +57,7 @@ dependencies:
   go_router: ^14.6.2
   http: ^1.6.0
   audioplayers: ^6.6.0
+  just_audio: ^0.9.36
   wakelock_plus: ^1.4.0
   package_info_plus: ^9.0.0
   flutter_slider_drawer: ^3.0.2
@@ -88,6 +89,7 @@ flutter:
     - lib/apps/posture_tracker/assets/
     - lib/apps/heart_tracker/assets/
     - lib/apps/cadence_control/assets/
+    - lib/apps/cadence_control/assets/audiofiles/
     - android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
   # An image asset can refer to one or more resolution-specific "variants", seeq
