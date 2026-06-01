@@ -182,7 +182,6 @@ final List<AppInfo> _apps = [
     widget: SelectEarableView(
       supportedDevicePrefixes: _cadenceSupportedDevices,
       startApp: (wearable, _) async {
-        // Backward-compatible fallback path if context callback is unavailable.
         if (!wearable.hasCapability<SensorManager>()) {
           return PlatformScaffold(
             appBar: PlatformAppBar(
@@ -206,7 +205,8 @@ final List<AppInfo> _apps = [
           }
         }
 
-        if (ppgSensor == null) {
+        // For Polar-only mode: skip PPG requirement
+        if (ppgSensor == null && !wearableNameStartsWithPrefix(wearable.name, 'Polar')) {
           return PlatformScaffold(
             appBar: PlatformAppBar(
               title: PlatformText('Cadence Control'),
@@ -294,7 +294,29 @@ final List<AppInfo> _apps = [
           }
         }
 
-        if (primaryWearable == null || ppgSensor == null) {
+        // If no PPG+IMU available, try Polar-only mode
+        if (primaryWearable == null) {
+          if (wearableNameStartsWithPrefix(selectedWearable.name, 'Polar') &&
+              selectedWearable.hasCapability<SensorManager>()) {
+            primaryWearable = selectedWearable;
+            ppgSensor = null;
+            accelerometerSensor = null;
+            opticalTemperatureSensor = null;
+          } else {
+            for (final wearable in compatibleWearables) {
+              if (wearableNameStartsWithPrefix(wearable.name, 'Polar') &&
+                  wearable.hasCapability<SensorManager>()) {
+                primaryWearable = wearable;
+                ppgSensor = null;
+                accelerometerSensor = null;
+                opticalTemperatureSensor = null;
+                break;
+              }
+            }
+          }
+        }
+
+        if (primaryWearable == null) {
           return PlatformScaffold(
             appBar: PlatformAppBar(
               title: PlatformText('Cadence Control'),
@@ -303,23 +325,27 @@ final List<AppInfo> _apps = [
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: PlatformText(
-                  'Connect OpenEarable/OpenRing for PPG and IMU, then optionally pair Polar H10 for chest-strap heart rate.',
+                  'Connect OpenEarable/OpenRing for PPG and IMU, or connect Polar H10 for heart-rate only mode.',
                 ),
               ),
             ),
           );
         }
 
-        final polarCompanionWearable = compatibleWearables.where((wearable) {
-          if (wearable.deviceId == primaryWearable!.deviceId) {
-            return false;
-          }
-          return wearableNameStartsWithPrefix(wearable.name, 'Polar');
-        }).firstOrNull;
+        // Find Polar companion wearable only if primary is not Polar
+        Wearable? polarCompanionWearable;
+        if (ppgSensor != null) {
+          polarCompanionWearable = compatibleWearables.where((wearable) {
+            if (wearable.deviceId == primaryWearable!.deviceId) {
+              return false;
+            }
+            return wearableNameStartsWithPrefix(wearable.name, 'Polar');
+          }).firstOrNull;
+        }
 
         return CadenceControlPage(
           wearable: primaryWearable!,
-          ppgSensor: ppgSensor!,
+          ppgSensor: ppgSensor,
           accelerometerSensor: accelerometerSensor,
           opticalTemperatureSensor: opticalTemperatureSensor,
           polarCompanionWearable: polarCompanionWearable,
