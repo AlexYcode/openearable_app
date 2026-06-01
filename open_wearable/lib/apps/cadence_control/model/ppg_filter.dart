@@ -27,7 +27,6 @@ enum PpgDetectorMode {
 }
 
 /// Configuration for PPG filter behavior.
-/// Immutable and safe to share (pure data object).
 class PpgFilterConfig {
   /// Time window in seconds for analyzing PPG waveform.
   /// Range: [minimumWindowSeconds, ...]. Default: 8.0 seconds.
@@ -49,7 +48,7 @@ class PpgFilterConfig {
     this.analysisWindowSeconds = 8.0,
     this.minimumWindowSeconds = 4.0,
     this.reevaluationIntervalSeconds = 1.0,
-    this.detectorMode = PpgDetectorMode.localMaxima,
+    this.detectorMode = PpgDetectorMode.msptdFastV2,
   })  : assert(analysisWindowSeconds >= minimumWindowSeconds),
         assert(minimumWindowSeconds >= 1.0),
         assert(reevaluationIntervalSeconds >= 0.1);
@@ -360,8 +359,7 @@ class PpgFilter {
     return _hrvEstimateMs;
   }
 
-  ({double? heartRateBpm, List<int> peakTimestamps})
-      _estimateHeartRateWithConfiguredDetector(
+  ({double? heartRateBpm, List<int> peakTimestamps}) _estimateHeartRateWithConfiguredDetector(
     List<_MotionAwareSample> samples, {
     required double ticksPerSecond,
     required double estimatedSampleFreqHz,
