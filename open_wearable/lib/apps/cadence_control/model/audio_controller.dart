@@ -54,6 +54,13 @@ class AudioController {
     AudioControllerConfig? config,
   })  : _playbackService = playbackService ?? AudioPlaybackService(),
         config = config ?? const AudioControllerConfig() {
+    _wireBackendStreams();
+  }
+
+  /// Initialize the controller by wiring backend streams.
+  /// Call this after construction when running in an environment
+  /// that can initialize platform bindings (e.g., the Flutter app).
+  void initialize() {
     _initialize();
   }
 
@@ -98,7 +105,9 @@ class AudioController {
 
   void _initialize() {
     _playbackService.initialize();
+  }
 
+  void _wireBackendStreams() {
     // Broadcast state changes.
     _playbackService.stateStream.listen((state) {
       _stateController.add(state);

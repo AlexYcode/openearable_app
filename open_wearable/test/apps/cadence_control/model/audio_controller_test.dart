@@ -161,7 +161,7 @@ void main() {
       expect(controller.currentTrack, isNotNull);
       expect(controller.currentTrack!.baseBpm, 160);
       expect(
-          controller.playbackSpeed, moreOrLessEquals(0.9375, epsilon: 0.0001));
+          controller.playbackSpeed, moreOrLessEquals(0.9375, epsilon: 0.0001),);
       expect(controller.effectiveBpm, 150);
 
       await controller.dispose();

@@ -204,7 +204,7 @@ void main() {
 
         expect(pcm.isNotEmpty, true, reason: 'Pattern $pattern produced empty buffer');
         expect(pcm.every((x) => x >= 0 && x <= 255), true,
-            reason: 'Pattern $pattern has out-of-range values');
+            reason: 'Pattern $pattern has out-of-range values',);
       }
     });
 

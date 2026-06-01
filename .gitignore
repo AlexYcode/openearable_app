@@ -166,5 +166,5 @@ $RECYCLE.BIN/
 open_wearable/devtools_options.yaml
 
 # Development files
-myDevFiles/
-
+**/myDevFiles/
+**/test/test_outputs/
