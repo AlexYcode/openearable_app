@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
+import 'package:just_audio/just_audio.dart' as ja;
 import 'package:open_earable_flutter/open_earable_flutter.dart';
 import 'package:open_wearable/apps/cadence_control/model/dual_hr_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_estimator.dart';
@@ -150,7 +151,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         polarHrReadingStream =
             _buildPolarHeartRateStream(widget.polarCompanionWearable!);
         dualHrService = DualHrService(
-          openEarableHrStream: Stream.empty(), // No OpenEarable HR in Polar-only mode
+          openEarableHrStream:
+              Stream.empty(), // No OpenEarable HR in Polar-only mode
           polarHrStream: polarHrReadingStream,
         );
         selectedHeartRateStream = dualHrService.selectedControllerHr;
@@ -296,11 +298,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             ),
           )
           .asBroadcastStream();
-      
+
       // Wire the real Polar H10 HeartRateSensor stream
       polarHrReadingStream =
           _buildPolarHeartRateStream(widget.polarCompanionWearable!);
-      
+
       dualHrService = DualHrService(
         openEarableHrStream: openEarableHrReadingStream,
         polarHrStream: polarHrReadingStream,
@@ -682,8 +684,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         return Stream.empty();
       }
 
-      final sensorManager =
-          polarWearable.requireCapability<SensorManager>();
+      final sensorManager = polarWearable.requireCapability<SensorManager>();
       final sensors = sensorManager.sensors;
 
       // Find the HeartRateSensor among available sensors
@@ -700,16 +701,14 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       }
 
       // Convert HeartRateSensorValue stream to HeartRateReading stream
-      return hrSensor.sensorStream
-          .map<HeartRateReading>((sensorValue) {
-            final bpm = sensorValue.heartRateBpm.toDouble();
-            return _buildHeartRateReading(
-              bpm,
-              sourceTimestamp: sensorValue.timestamp,
-              highQuality: true,
-            );
-          })
-          .asBroadcastStream();
+      return hrSensor.sensorStream.map<HeartRateReading>((sensorValue) {
+        final bpm = sensorValue.heartRateBpm.toDouble();
+        return _buildHeartRateReading(
+          bpm,
+          sourceTimestamp: sensorValue.timestamp,
+          highQuality: true,
+        );
+      }).asBroadcastStream();
     } catch (e) {
       // If sensor extraction fails, return empty stream
       return Stream.empty();
@@ -776,6 +775,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         ),
         const SizedBox(height: 12),
         const SizedBox(height: 12),
+        _JustAudioSandboxCard(
+          tracks: AudioTrackCatalog.allTracks,
+        ),
+        const SizedBox(height: 12),
         _BundledAudioControlCard(
           track: _currentAudioTrack,
           playbackSpeed: _audioPlaybackSpeed,
@@ -806,15 +809,15 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           builder: (context, snapshot) {
             final bpm = snapshot.data;
             return _MetricCard(
-                title: 'OpenEarable Heart Rate',
-                subtitle: 'Beats Per Minute (BPM)',
-                icon: Icons.favorite_rounded,
-                value:
-                    bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
-                unit: 'BPM',
-              );
-            },
-          ),
+              title: 'OpenEarable Heart Rate',
+              subtitle: 'Beats Per Minute (BPM)',
+              icon: Icons.favorite_rounded,
+              value:
+                  bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
+              unit: 'BPM',
+            );
+          },
+        ),
         const SizedBox(height: 12),
         if (selectedHeartRateStream != null)
           _DualHrCard(
@@ -875,6 +878,262 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Temporary foreground-only diagnostic card.
+///
+/// This deliberately bypasses [AudioController] and [AudioPlaybackService].
+/// Remove it after the direct just_audio behavior has been verified and the
+/// working behavior has been ported back into the cadence audio backend.
+class _JustAudioSandboxCard extends StatefulWidget {
+  final List<AudioTrack> tracks;
+
+  const _JustAudioSandboxCard({required this.tracks});
+
+  @override
+  State<_JustAudioSandboxCard> createState() => _JustAudioSandboxCardState();
+}
+
+class _JustAudioSandboxCardState extends State<_JustAudioSandboxCard> {
+  final ja.AudioPlayer _player = ja.AudioPlayer();
+
+  late AudioTrack _selectedTrack;
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    assert(widget.tracks.isNotEmpty);
+    _selectedTrack = widget.tracks.first;
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await _player.setLoopMode(ja.LoopMode.one);
+      await _player.setAsset(_selectedTrack.assetPath);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isLoading = false;
+      });
+    } on ja.PlayerException catch (error) {
+      _reportError('PlayerException: ${error.message}');
+    } catch (error) {
+      _reportError(error.toString());
+    }
+  }
+
+  Future<void> _loadTrack(AudioTrack track) async {
+    final shouldResume = _player.playing;
+    setState(() {
+      _selectedTrack = track;
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await _player.setAsset(track.assetPath);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isLoading = false;
+      });
+      if (shouldResume) {
+        unawaited(_startPlayback());
+      }
+    } on ja.PlayerException catch (error) {
+      _reportError('PlayerException: ${error.message}');
+    } catch (error) {
+      _reportError(error.toString());
+    }
+  }
+
+  Future<void> _togglePlayback() async {
+    if (_player.playing) {
+      await _player.pause();
+      return;
+    }
+
+    if (_player.processingState == ja.ProcessingState.completed) {
+      await _player.seek(Duration.zero);
+    }
+
+    unawaited(_startPlayback());
+  }
+
+  Future<void> _startPlayback() async {
+    try {
+      await _player.play();
+    } catch (error) {
+      _reportError(error.toString());
+    }
+  }
+
+  Future<void> _stopPlayback() async {
+    await _player.stop();
+    await _player.seek(Duration.zero);
+  }
+
+  void _reportError(String message) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _errorMessage = message;
+      _isLoading = false;
+    });
+  }
+
+  String _formatDuration(Duration value) {
+    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  @override
+  void dispose() {
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'just_audio sandbox (temporary)',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Direct package test. Use only one audio card at a time.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            DropdownButton<AudioTrack>(
+              isExpanded: true,
+              value: _selectedTrack,
+              items: widget.tracks
+                  .map(
+                    (track) => DropdownMenuItem<AudioTrack>(
+                      value: track,
+                      child: Text(track.displayName),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: _isLoading
+                  ? null
+                  : (track) {
+                      if (track != null) {
+                        unawaited(_loadTrack(track));
+                      }
+                    },
+            ),
+            Text('Asset: ${_selectedTrack.assetPath}'),
+            Text('Base BPM: ${_selectedTrack.baseBpm}'),
+            const SizedBox(height: 8),
+            StreamBuilder<ja.PlayerState>(
+              stream: _player.playerStateStream,
+              initialData: _player.playerState,
+              builder: (context, snapshot) {
+                final state = snapshot.data ?? _player.playerState;
+                final isPlaying = state.playing;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _isLoading ? null : _togglePlayback,
+                      icon: Icon(
+                        isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                      label: Text(isPlaying ? 'Pause' : 'Play'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _isLoading ? null : _stopPlayback,
+                      icon: const Icon(Icons.stop_rounded),
+                      label: const Text('Stop'),
+                    ),
+                    Text(
+                      'State: ${state.processingState.name}; '
+                      'playing: ${state.playing}',
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            StreamBuilder<double>(
+              stream: _player.speedStream,
+              initialData: _player.speed,
+              builder: (context, snapshot) {
+                final speed = snapshot.data ?? 1.0;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Speed: ${speed.toStringAsFixed(2)}x'),
+                    Slider(
+                      min: 0.8,
+                      max: 1.2,
+                      divisions: 8,
+                      value: speed.clamp(0.8, 1.2),
+                      onChanged: _isLoading
+                          ? null
+                          : (value) {
+                              unawaited(_player.setSpeed(value));
+                            },
+                    ),
+                  ],
+                );
+              },
+            ),
+            StreamBuilder<Duration>(
+              stream: _player.positionStream,
+              initialData: _player.position,
+              builder: (context, positionSnapshot) {
+                return StreamBuilder<Duration?>(
+                  stream: _player.durationStream,
+                  initialData: _player.duration,
+                  builder: (context, durationSnapshot) {
+                    final position = positionSnapshot.data ?? Duration.zero;
+                    final duration = durationSnapshot.data ?? Duration.zero;
+                    return Text(
+                      'Position: ${_formatDuration(position)} / '
+                      '${_formatDuration(duration)}',
+                    );
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 4),
+            const Text('Loop mode: one'),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _errorMessage!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

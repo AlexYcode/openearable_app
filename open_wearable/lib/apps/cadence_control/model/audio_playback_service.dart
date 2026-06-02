@@ -4,25 +4,12 @@ import 'audio_track.dart';
 
 /// Represents the state of audio playback.
 enum AudioPlaybackState {
-  /// Audio player is idle and no track is loaded.
   idle,
-
-  /// Track is loading.
   loading,
-
-  /// Track is loaded and ready to play.
   ready,
-
-  /// Track is currently playing.
   playing,
-
-  /// Track is paused.
   paused,
-
-  /// Playback completed.
   completed,
-
-  /// An error occurred.
   error,
 }
 
@@ -69,211 +56,144 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   AudioTrack? _currentTrack;
   AudioPlaybackState _state = AudioPlaybackState.idle;
   double _playbackSpeed = 1.0;
-  bool _noOp = false;
 
   AudioPlaybackService({AudioPlayer? player}) : _player = player;
 
-  /// Stream of playback state changes.
   @override
   Stream<AudioPlaybackState> get stateStream => _stateController.stream;
 
-  /// Stream of playback position updates.
-  /// Emitted periodically while playing, and on pause/stop.
   @override
   Stream<Duration> get positionStream => _positionController.stream;
 
-  /// Stream of audio duration updates.
-  /// Emitted when a new track is loaded.
   @override
   Stream<Duration> get durationStream => _durationController.stream;
 
-  /// Stream of playback speed changes.
-  /// Emitted when setPlaybackSpeed() is called.
   @override
   Stream<double> get playbackSpeedStream => _playbackSpeedController.stream;
 
-  /// Current playback state.
   @override
   AudioPlaybackState get state => _state;
 
-  /// Currently loaded track, or null if idle.
   @override
   AudioTrack? get currentTrack => _currentTrack;
 
-  /// Current playback position.
   @override
   Duration get position => _player?.position ?? Duration.zero;
 
-  /// Duration of the current track (or zero if not loaded).
   @override
   Duration get duration => _player?.duration ?? Duration.zero;
 
-  /// Current playback speed (1.0 = normal).
   @override
   double get playbackSpeed => _playbackSpeed;
 
-  /// Initialize the service by setting up listeners.
-  /// Must be called after construction.
+  /// Must be called after Flutter bindings are initialized (UI entrypoint).
   @override
   void initialize() {
-    // Lazily construct the platform-backed player. If creation fails (e.g., running unit tests without Flutter binding), fall back to a no-op mode so tests can exercise controller logic without initializing platform channels.
-    if (_player == null) {
-      try {
-        _player = AudioPlayer();
-      } catch (e) {
-        _noOp = true;
-        return;
-      }
-    }
+    _player ??= AudioPlayer();
 
-    // Listen to player state changes and map to AudioPlaybackState.
+    // Loop single track by default for cadence playback.
+    _player!.setLoopMode(LoopMode.one);
+
     _player!.playerStateStream.listen((playerState) {
       final newState = _mapPlayerState(playerState);
       if (newState != _state) {
         _state = newState;
-        _stateController.add(_state);
+        _addState(_state);
       }
     });
 
-    // Listen to position updates while playing or paused.
-    _player!.positionStream.listen(_positionController.add);
+    _player!.positionStream.listen(_addPosition);
 
-    // Broadcast duration when loading completes.
-    _player!.durationStream.listen((duration) {
-      if (duration != null) {
-        _durationController.add(duration);
-      }
+    _player!.durationStream.listen((d) {
+      if (d != null) _addDuration(d);
     });
 
-    // Broadcast speed changes.
-    _player!.speedStream.listen((speed) {
-      if (speed != _playbackSpeed) {
-        _playbackSpeed = speed;
-        _playbackSpeedController.add(speed);
+    _player!.speedStream.listen((s) {
+      if (s != _playbackSpeed) {
+        _playbackSpeed = s;
+        _addPlaybackSpeed(s);
       }
     });
   }
 
-  /// Load and prepare an audio track for playback without playing it.
-  ///
-  /// Returns true on success, false on error.
   @override
   Future<bool> loadTrack(AudioTrack track) async {
     try {
       _currentTrack = track;
       _state = AudioPlaybackState.loading;
-      _stateController.add(_state);
-
-      if (_noOp) {
-        // Simulate load success in no-op mode.
-        _state = AudioPlaybackState.ready;
-        _stateController.add(_state);
-        return true;
-      }
+      _addState(_state);
 
       await _player!.setAsset(track.assetPath);
 
       _state = AudioPlaybackState.ready;
-      _stateController.add(_state);
+      _addState(_state);
       return true;
     } catch (e) {
       _state = AudioPlaybackState.error;
-      _stateController.add(_state);
+      _addState(_state);
       return false;
     }
   }
 
-  /// Start playback from the current position.
-  ///
-  /// If no track is loaded, this is a no-op.
   @override
   Future<void> play() async {
     if (_currentTrack == null) return;
     try {
-      if (_noOp) {
-        _state = AudioPlaybackState.playing;
-        _stateController.add(_state);
-        _isPlayingEmulation();
-        return;
+      if (_player != null && _player!.processingState == ProcessingState.completed) {
+        await _player!.seek(Duration.zero);
       }
       await _player!.play();
     } catch (e) {
       _state = AudioPlaybackState.error;
-      _stateController.add(_state);
+      _addState(_state);
     }
   }
 
-  /// Pause playback (retain position for resume).
   @override
   Future<void> pause() async {
     try {
-      if (_noOp) {
-        _state = AudioPlaybackState.paused;
-        _stateController.add(_state);
-        return;
-      }
       await _player!.pause();
     } catch (e) {
       _state = AudioPlaybackState.error;
-      _stateController.add(_state);
+      _addState(_state);
     }
   }
 
-  /// Stop playback and reset position to start.
   @override
   Future<void> stop() async {
     try {
-      if (_noOp) {
-        _currentTrack = null;
-        _state = AudioPlaybackState.idle;
-        _stateController.add(_state);
-        return;
-      }
       await _player!.stop();
       _currentTrack = null;
       _state = AudioPlaybackState.idle;
-      _stateController.add(_state);
+      _addState(_state);
     } catch (e) {
       _state = AudioPlaybackState.error;
-      _stateController.add(_state);
+      _addState(_state);
     }
   }
 
-  /// Set playback speed (typically 0.5x to 2.0x).
-  ///
-  /// Speed 1.0 = normal (no change), 2.0 = double speed, 0.5 = half speed.
-  /// Device audio engine usually preserves pitch during speed adjustment.
-  /// Test on target device if pitch preservation is critical.
   @override
   Future<void> setPlaybackSpeed(double speed) async {
     try {
-      if (_noOp) {
-        _playbackSpeed = speed;
-        _playbackSpeedController.add(speed);
-        return;
-      }
       await _player!.setSpeed(speed);
       _playbackSpeed = speed;
-      _playbackSpeedController.add(speed);
+      _addPlaybackSpeed(speed);
     } catch (e) {
       _state = AudioPlaybackState.error;
-      _stateController.add(_state);
+      _addState(_state);
     }
   }
 
-  /// Seek to a specific position in the track.
   @override
   Future<void> seek(Duration position) async {
     try {
-      if (_noOp) return;
       await _player!.seek(position);
     } catch (e) {
       _state = AudioPlaybackState.error;
-      _stateController.add(_state);
+      _addState(_state);
     }
   }
 
-  /// Dispose of the service and release resources.
   @override
   Future<void> dispose() async {
     await _stateController.close();
@@ -283,21 +203,29 @@ class AudioPlaybackService implements AudioPlaybackBackend {
     if (_player != null) await _player!.dispose();
   }
 
-  void _isPlayingEmulation() {
-    // Emit periodic position updates when in no-op playing mode.
-    // Keep simple: emit a zero position to satisfy listeners.
-    _positionController.add(Duration.zero);
+  // Safe add helpers to avoid adding after controllers are closed.
+  void _addState(AudioPlaybackState s) {
+    if (!_stateController.isClosed) _stateController.add(s);
   }
 
-  /// Map just_audio PlayerState to our simplified AudioPlaybackState.
+  void _addPosition(Duration p) {
+    if (!_positionController.isClosed) _positionController.add(p);
+  }
+
+  void _addDuration(Duration d) {
+    if (!_durationController.isClosed) _durationController.add(d);
+  }
+
+  void _addPlaybackSpeed(double s) {
+    if (!_playbackSpeedController.isClosed) _playbackSpeedController.add(s);
+  }
+
   static AudioPlaybackState _mapPlayerState(PlayerState playerState) {
     return switch (playerState.processingState) {
       ProcessingState.idle => AudioPlaybackState.idle,
       ProcessingState.loading => AudioPlaybackState.loading,
       ProcessingState.buffering => AudioPlaybackState.loading,
-      ProcessingState.ready => playerState.playing
-          ? AudioPlaybackState.playing
-          : AudioPlaybackState.paused,
+      ProcessingState.ready => playerState.playing ? AudioPlaybackState.playing : AudioPlaybackState.paused,
       ProcessingState.completed => AudioPlaybackState.completed,
     };
   }
