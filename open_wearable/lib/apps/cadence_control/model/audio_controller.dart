@@ -49,6 +49,10 @@ class AudioController {
   final _playbackSpeedController = StreamController<double>.broadcast();
   final _isPlayingController = StreamController<bool>.broadcast();
 
+  StreamSubscription<AudioPlaybackState>? _stateSubscription;
+  StreamSubscription<double>? _playbackSpeedSubscription;
+  bool _isDisposed = false;
+
   AudioController({
     AudioPlaybackBackend? playbackService,
     AudioControllerConfig? config,
@@ -109,16 +113,17 @@ class AudioController {
 
   void _wireBackendStreams() {
     // Broadcast state changes.
-    _playbackService.stateStream.listen((state) {
-      _stateController.add(state);
-      _isPlayingController.add(state == AudioPlaybackState.playing);
+    _stateSubscription = _playbackService.stateStream.listen((state) {
+      _addState(state);
+      _addIsPlaying(state == AudioPlaybackState.playing);
     });
 
     // Broadcast speed changes and recalculate effective BPM.
-    _playbackService.playbackSpeedStream.listen((speed) {
+    _playbackSpeedSubscription =
+        _playbackService.playbackSpeedStream.listen((speed) {
       _desiredPlaybackSpeed = speed;
-      _playbackSpeedController.add(speed);
-      _effectiveBpmController.add(effectiveBpm);
+      _addPlaybackSpeed(speed);
+      _addEffectiveBpm(effectiveBpm);
     });
   }
 
@@ -127,6 +132,7 @@ class AudioController {
     double? playbackSpeed,
   }) async {
     final wasPlaying = _playbackService.state == AudioPlaybackState.playing;
+    final wasPaused = _playbackService.state == AudioPlaybackState.paused;
     final success = await _playbackService.loadTrack(track);
     if (!success) {
       return;
@@ -134,7 +140,7 @@ class AudioController {
 
     _currentTrack = track;
     _currentBpmGroup = track.baseBpm;
-    _currentTrackController.add(_currentTrack);
+    _addCurrentTrack(_currentTrack);
 
     final nextSpeed = (playbackSpeed ?? _desiredPlaybackSpeed)
         .clamp(config.minPlaybackSpeed, config.maxPlaybackSpeed)
@@ -143,6 +149,8 @@ class AudioController {
 
     if (wasPlaying) {
       await _playbackService.play();
+    } else if (wasPaused) {
+      await _playbackService.pause();
     }
   }
 
@@ -162,8 +170,8 @@ class AudioController {
     await _playbackService.stop();
     _currentTrack = null;
     _currentBpmGroup = null;
-    _currentTrackController.add(null);
-    _effectiveBpmController.add(0);
+    _addCurrentTrack(null);
+    _addEffectiveBpm(0);
   }
 
   /// Move to the next track in the current BPM group.
@@ -248,11 +256,53 @@ class AudioController {
 
   /// Dispose of the controller and release resources.
   Future<void> dispose() async {
+    if (_isDisposed) {
+      return;
+    }
+
+    _isDisposed = true;
+
+    await _stateSubscription?.cancel();
+    await _playbackSpeedSubscription?.cancel();
+    _stateSubscription = null;
+    _playbackSpeedSubscription = null;
+
     await _stateController.close();
     await _currentTrackController.close();
     await _effectiveBpmController.close();
     await _playbackSpeedController.close();
     await _isPlayingController.close();
+
     await _playbackService.dispose();
+  }
+
+  void _addState(AudioPlaybackState state) {
+    if (!_stateController.isClosed) {
+      _stateController.add(state);
+    }
+  }
+
+  void _addCurrentTrack(AudioTrack? track) {
+    if (!_currentTrackController.isClosed) {
+      _currentTrackController.add(track);
+    }
+  }
+
+  void _addEffectiveBpm(int bpm) {
+    if (!_effectiveBpmController.isClosed) {
+      _effectiveBpmController.add(bpm);
+    }
+  }
+
+  void _addPlaybackSpeed(double speed) {
+    if (!_playbackSpeedController.isClosed) {
+      _playbackSpeedController.add(speed);
+    }
+  }
+
+  void _addIsPlaying(bool isPlaying) {
+    if (!_isPlayingController.isClosed) {
+      _isPlayingController.add(isPlaying);
+    }
   }
 }
