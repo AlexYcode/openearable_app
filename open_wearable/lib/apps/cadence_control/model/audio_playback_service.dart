@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'audio_track.dart';
 
@@ -53,9 +55,17 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   final _durationController = StreamController<Duration>.broadcast();
   final _playbackSpeedController = StreamController<double>.broadcast();
 
+  StreamSubscription<PlayerState>? _playerStateSubscription;
+  StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<Duration?>? _durationSubscription;
+  StreamSubscription<double>? _speedSubscription;
+  StreamSubscription<PlayerException>? _errorSubscription;
+
   AudioTrack? _currentTrack;
   AudioPlaybackState _state = AudioPlaybackState.idle;
   double _playbackSpeed = 1.0;
+  bool _isInitialized = false;
+  bool _isDisposed = false;
 
   AudioPlaybackService({AudioPlayer? player}) : _player = player;
 
@@ -89,12 +99,13 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   /// Must be called after Flutter bindings are initialized (UI entrypoint).
   @override
   void initialize() {
+    if (_isInitialized || _isDisposed) {
+      return;
+    }
+
     _player ??= AudioPlayer();
 
-    // Loop single track by default for cadence playback.
-    _player!.setLoopMode(LoopMode.one);
-
-    _player!.playerStateStream.listen((playerState) {
+    _playerStateSubscription = _player!.playerStateStream.listen((playerState) {
       final newState = _mapPlayerState(playerState);
       if (newState != _state) {
         _state = newState;
@@ -102,18 +113,22 @@ class AudioPlaybackService implements AudioPlaybackBackend {
       }
     });
 
-    _player!.positionStream.listen(_addPosition);
+    _positionSubscription = _player!.positionStream.listen(_addPosition);
 
-    _player!.durationStream.listen((d) {
+    _durationSubscription = _player!.durationStream.listen((d) {
       if (d != null) _addDuration(d);
     });
 
-    _player!.speedStream.listen((s) {
+    _speedSubscription = _player!.speedStream.listen((s) {
       if (s != _playbackSpeed) {
         _playbackSpeed = s;
         _addPlaybackSpeed(s);
       }
     });
+
+    _errorSubscription = _player!.errorStream.listen(_handlePlayerError);
+
+    _isInitialized = true;
   }
 
   @override
@@ -124,6 +139,8 @@ class AudioPlaybackService implements AudioPlaybackBackend {
       _addState(_state);
 
       await _player!.setAsset(track.assetPath);
+      await _player!.setLoopMode(LoopMode.one);
+      await _player!.setSpeed(_playbackSpeed);
 
       _state = AudioPlaybackState.ready;
       _addState(_state);
@@ -139,7 +156,8 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   Future<void> play() async {
     if (_currentTrack == null) return;
     try {
-      if (_player != null && _player!.processingState == ProcessingState.completed) {
+      if (_player != null &&
+          _player!.processingState == ProcessingState.completed) {
         await _player!.seek(Duration.zero);
       }
       await _player!.play();
@@ -196,11 +214,33 @@ class AudioPlaybackService implements AudioPlaybackBackend {
 
   @override
   Future<void> dispose() async {
+    if (_isDisposed) {
+      return;
+    }
+
+    _isDisposed = true;
+
+    await _playerStateSubscription?.cancel();
+    await _positionSubscription?.cancel();
+    await _durationSubscription?.cancel();
+    await _speedSubscription?.cancel();
+    await _errorSubscription?.cancel();
+
+    _playerStateSubscription = null;
+    _positionSubscription = null;
+    _durationSubscription = null;
+    _speedSubscription = null;
+    _errorSubscription = null;
+
+    if (_player != null) {
+      await _player!.dispose();
+      _player = null;
+    }
+
     await _stateController.close();
     await _positionController.close();
     await _durationController.close();
     await _playbackSpeedController.close();
-    if (_player != null) await _player!.dispose();
   }
 
   // Safe add helpers to avoid adding after controllers are closed.
@@ -220,12 +260,25 @@ class AudioPlaybackService implements AudioPlaybackBackend {
     if (!_playbackSpeedController.isClosed) _playbackSpeedController.add(s);
   }
 
+  void _handlePlayerError(PlayerException error) {
+    _state = AudioPlaybackState.error;
+    _addState(_state);
+
+    final message = error.message ?? 'unknown';
+    final indexPart = error.index != null ? ' index=${error.index}' : '';
+    debugPrint(
+      'AudioPlaybackService error code=${error.code} message=$message$indexPart',
+    );
+  }
+
   static AudioPlaybackState _mapPlayerState(PlayerState playerState) {
     return switch (playerState.processingState) {
       ProcessingState.idle => AudioPlaybackState.idle,
       ProcessingState.loading => AudioPlaybackState.loading,
       ProcessingState.buffering => AudioPlaybackState.loading,
-      ProcessingState.ready => playerState.playing ? AudioPlaybackState.playing : AudioPlaybackState.paused,
+      ProcessingState.ready => playerState.playing
+          ? AudioPlaybackState.playing
+          : AudioPlaybackState.paused,
       ProcessingState.completed => AudioPlaybackState.completed,
     };
   }
