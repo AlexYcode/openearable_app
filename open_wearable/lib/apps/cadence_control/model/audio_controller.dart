@@ -51,6 +51,11 @@ class AudioController {
   AudioTrack? _currentTrack;
   double _desiredPlaybackSpeed = 1.0;
   int? _currentBpmGroup;
+  // Tracks the user's intent to be playing. This is toggled by `play()`
+  // and `pause()` and used to decide whether to resume after loading a
+  // new track. Relying on backend state can be racy when the backend
+  // briefly enters loading/ready states during asset swaps.
+  bool _playIntent = false;
 
   final _stateController = StreamController<AudioPlaybackState>.broadcast();
   final _currentTrackController = StreamController<AudioTrack?>.broadcast();
@@ -144,7 +149,6 @@ class AudioController {
     AudioTrack track, {
     double? playbackSpeed,
   }) async {
-    final wasPlaying = _playbackService.state == AudioPlaybackState.playing;
     final wasPaused = _playbackService.state == AudioPlaybackState.paused;
     final success = await _playbackService.loadTrack(track);
     if (!success) {
@@ -160,7 +164,11 @@ class AudioController {
         .toDouble();
     await _playbackService.setPlaybackSpeed(nextSpeed);
 
-    if (wasPlaying) {
+    // Use the user's explicit play/pause intent when restoring playback
+    // after a load. This avoids races where the backend briefly reports
+    // 'ready' and the UI flips to a non-playing icon even though the
+    // user had playback intent.
+    if (_playIntent) {
       await _playbackService.play();
     } else if (wasPaused) {
       await _playbackService.pause();
@@ -173,13 +181,22 @@ class AudioController {
   }
 
   /// Start playback of the current track.
-  Future<void> play() => _playbackService.play();
+  Future<void> play() {
+    _playIntent = true;
+    return _playbackService.play();
+  }
 
   /// Pause playback.
-  Future<void> pause() => _playbackService.pause();
+  Future<void> pause() {
+    _playIntent = false;
+    return _playbackService.pause();
+  }
 
   /// Stop playback and clear the current track.
   Future<void> stop() async {
+    // Stopping implies the user no longer intends playback until they
+    // explicitly press Play again.
+    _playIntent = false;
     await _playbackService.stop();
     // Preserve the selected track and bpm group so the UI can resume
     // without a full reload. Backend stop() now seeks to zero and emits
