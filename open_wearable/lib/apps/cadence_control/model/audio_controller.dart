@@ -5,9 +5,18 @@ import 'audio_playback_service.dart';
 /// Configuration for the audio controller.
 class AudioControllerConfig {
   /// Minimum playback speed allowed (typically 0.5x).
+  /// Minimum playback speed allowed by cadence controls (MVP: 0.9x).
+  ///
+  /// This range is used to determine:
+  /// - acceptable time-stretch quality for cadence control,
+  /// - whether the current track can satisfy a target effective BPM
+  ///   (same-song eligibility), and
+  /// - when to switch base-BPM buckets.
   final double minPlaybackSpeed;
 
   /// Maximum playback speed allowed (typically 2.0x).
+  /// Maximum playback speed allowed by cadence controls (MVP: 1.1x).
+  /// See the note on `minPlaybackSpeed` for intended semantics.
   final double maxPlaybackSpeed;
 
   /// Increment for manual speed adjustments (e.g., 0.1x per tap).
@@ -18,8 +27,8 @@ class AudioControllerConfig {
   final Duration crossfadeDuration;
 
   const AudioControllerConfig({
-    this.minPlaybackSpeed = 0.5,
-    this.maxPlaybackSpeed = 2.0,
+    this.minPlaybackSpeed = 0.9,
+    this.maxPlaybackSpeed = 1.1,
     this.crossfadeDuration = const Duration(seconds: 3),
   });
 }

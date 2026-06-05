@@ -574,6 +574,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
   }
 
+  Future<void> _stopAudio() async {
+    await _audioController?.stop();
+  }
+
   Future<void> _nextAudioTrack() async {
     await _audioController?.nextTrack();
   }
@@ -596,12 +600,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final group = AudioTrackCatalog.tracksByBpm(bpm);
     if (group.isEmpty) return;
     final first = group.first;
-    // preserve playing/paused intent
-    final wasPlaying = controller.state == AudioPlaybackState.playing;
+    // Controller._loadTrack preserves playing/paused intent; just select.
     await controller.selectTrackWithSpeed(first, 1.0);
-    if (wasPlaying) {
-      await controller.play();
-    }
   }
 
   String _heartRateZoneLabel(double bpm) {
@@ -803,6 +803,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           playbackState: _audioPlaybackState,
           onPrevious: _previousAudioTrack,
           onPlayPause: _playPauseAudio,
+          onStop: _stopAudio,
           onNext: _nextAudioTrack,
           onSlower: _slowerAudio,
           onFaster: _fasterAudio,
@@ -906,6 +907,7 @@ class _BundledAudioControlCard extends StatelessWidget {
   final AudioPlaybackState playbackState;
   final VoidCallback onPrevious;
   final VoidCallback onPlayPause;
+  final VoidCallback onStop;
   final VoidCallback onNext;
   final VoidCallback onSlower;
   final VoidCallback onFaster;
@@ -918,6 +920,7 @@ class _BundledAudioControlCard extends StatelessWidget {
     required this.playbackState,
     required this.onPrevious,
     required this.onPlayPause,
+    required this.onStop,
     required this.onNext,
     required this.onSlower,
     required this.onFaster,
@@ -1015,6 +1018,11 @@ class _BundledAudioControlCard extends StatelessWidget {
                   onPressed: onPlayPause,
                   icon: Icon(playPauseIcon),
                   label: Text(playPauseLabel),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onStop,
+                  icon: const Icon(Icons.stop_rounded),
+                  label: const Text('Stop'),
                 ),
                 OutlinedButton.icon(
                   onPressed: onNext,

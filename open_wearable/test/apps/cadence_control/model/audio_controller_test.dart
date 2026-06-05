@@ -108,8 +108,11 @@ class FakeAudioPlaybackService implements AudioPlaybackBackend {
   @override
   Future<void> stop() async {
     stopCalls++;
-    _currentTrack = null;
-    _state = AudioPlaybackState.idle;
+    // Preserve the loaded track but reset position and mark ready so Play
+    // can restart without requiring a reload.
+    _position = Duration.zero;
+    _positionController.add(_position);
+    _state = AudioPlaybackState.ready;
     _stateController.add(_state);
   }
 
@@ -157,6 +160,7 @@ class _CountingStream<T> extends Stream<T> {
   bool get isBroadcast => true;
 
   @override
+  // ignore: cancel_subscriptions
   StreamSubscription<T> listen(
     void Function(T event)? onData, {
     Function? onError,
@@ -164,6 +168,7 @@ class _CountingStream<T> extends Stream<T> {
     bool? cancelOnError,
   }) {
     onListen();
+    // ignore: cancel_subscriptions
     final subscription = _controller.stream.listen(
       onData,
       onError: onError,
@@ -397,8 +402,9 @@ void main() {
   group('AudioControllerConfig', () {
     test('creates with default values', () {
       final config = AudioControllerConfig();
-      expect(config.minPlaybackSpeed, 0.5);
-      expect(config.maxPlaybackSpeed, 2.0);
+      // Defaults represent the permitted cadence-control time-stretch range.
+      expect(config.minPlaybackSpeed, 0.9);
+      expect(config.maxPlaybackSpeed, 1.1);
       expect(config.crossfadeDuration, const Duration(seconds: 3));
     });
   });
@@ -485,7 +491,15 @@ void main() {
     test('nextTrack stays inside the current BPM bucket and preserves speed',
         () async {
       final backend = FakeAudioPlaybackService();
-      final controller = AudioController(playbackService: backend);
+      // Use a wide range for this test so we can assert preservation of
+      // non-default speeds (outside the cadence-control MVP range).
+      final controller = AudioController(
+        playbackService: backend,
+        config: const AudioControllerConfig(
+          minPlaybackSpeed: 0.5,
+          maxPlaybackSpeed: 2.0,
+        ),
+      );
       final groupTracks = AudioTrackCatalog.tracksByBpm(120);
 
       await controller.selectTrack(groupTracks.first);
@@ -593,6 +607,28 @@ void main() {
       expect(controller.currentTrack?.baseBpm, 140);
       expect(controller.state, AudioPlaybackState.paused);
       expect(backend.playCalls, 1);
+
+      await controller.dispose();
+    });
+
+    test('stop preserves current track and seeks to zero', () async {
+      final backend = FakeAudioPlaybackService();
+      final controller = AudioController(playbackService: backend);
+
+      final groupTracks = AudioTrackCatalog.tracksByBpm(140);
+      await controller.selectTrack(groupTracks.first);
+      await controller.play();
+
+      await controller.stop();
+
+      // Selected track retained and position reset
+      expect(controller.currentTrack?.baseBpm, 140);
+      expect(controller.position, Duration.zero);
+      expect(backend.stopCalls, 1);
+
+      // Play after stop should restart without reloading
+      await controller.play();
+      expect(backend.playCalls, greaterThanOrEqualTo(2));
 
       await controller.dispose();
     });
