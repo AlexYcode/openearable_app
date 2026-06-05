@@ -142,7 +142,7 @@ void main() {
       const baseBpm = 120;
       const speed = 1.0;
       final effective = AudioTrackCatalog.calculateEffectiveBpm(baseBpm, speed);
-      expect(effective is int, true);
+      expect(effective, isA<int>());
     });
 
     test('rounds fractional effective BPM to the nearest integer', () {
