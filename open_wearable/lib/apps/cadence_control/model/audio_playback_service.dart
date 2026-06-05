@@ -160,7 +160,18 @@ class AudioPlaybackService implements AudioPlaybackBackend {
           _player!.processingState == ProcessingState.completed) {
         await _player!.seek(Duration.zero);
       }
-      await _player!.play();
+      // Do not await play() — it can remain pending until pause/stop/completion
+      // depending on the platform implementation. Run it and handle errors
+      // so the UI callback is not blocked.
+      _player!.play().catchError((error, stack) {
+        if (error is PlayerException) {
+          _handlePlayerError(error);
+        } else {
+          _state = AudioPlaybackState.error;
+          _addState(_state);
+          debugPrint('AudioPlayer.play error: $error');
+        }
+      });
     } catch (e) {
       _state = AudioPlaybackState.error;
       _addState(_state);
@@ -181,8 +192,10 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   Future<void> stop() async {
     try {
       await _player!.stop();
-      _currentTrack = null;
-      _state = AudioPlaybackState.idle;
+      await _player!.seek(Duration.zero);
+      // Keep the currently selected track loaded so the user can Play again
+      // without reloading the asset. Update state to 'ready' so UI shows Play.
+      _state = AudioPlaybackState.ready;
       _addState(_state);
     } catch (e) {
       _state = AudioPlaybackState.error;

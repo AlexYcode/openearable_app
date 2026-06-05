@@ -399,7 +399,6 @@ void main() {
       final config = AudioControllerConfig();
       expect(config.minPlaybackSpeed, 0.5);
       expect(config.maxPlaybackSpeed, 2.0);
-      expect(config.speedAdjustmentStep, 0.1);
       expect(config.crossfadeDuration, const Duration(seconds: 3));
     });
   });
@@ -444,6 +443,29 @@ void main() {
         moreOrLessEquals(0.9375, epsilon: 0.0001),
       );
       expect(controller.effectiveBpm, 150);
+
+      await controller.dispose();
+    });
+
+    test('selectTrackWithSpeed sets speed to 1.0 and preserves playing intent',
+        () async {
+      final backend = FakeAudioPlaybackService();
+      final controller = AudioController(playbackService: backend);
+
+      final group = AudioTrackCatalog.tracksByBpm(140);
+      expect(group, isNotEmpty);
+
+      // Load first and start playing
+      await controller.selectTrack(group.first);
+      await controller.play();
+
+      // Now select another track in same group with explicit 1.0 speed
+      await controller.selectTrackWithSpeed(group.last, 1.0);
+
+      expect(controller.currentTrack?.baseBpm, 140);
+      expect(controller.playbackSpeed, moreOrLessEquals(1.0, epsilon: 0.0001));
+      // playing intent preserved
+      expect(controller.state, AudioPlaybackState.playing);
 
       await controller.dispose();
     });
@@ -499,21 +521,25 @@ void main() {
     });
 
     test(
-        'fasterManual and slowerManual update playback speed and effective BPM',
+        'fasterManual and slowerManual adjust effective BPM by manualTempoStepBpm',
         () async {
+      final backend = FakeAudioPlaybackService();
       final controller = AudioController(
-        playbackService: FakeAudioPlaybackService(),
-        config: const AudioControllerConfig(speedAdjustmentStep: 0.2),
+        playbackService: backend,
+        initialManualTempoStepBpm: 3,
       );
-      await controller.selectTrack(AudioTrackCatalog.tracksByBpm(160).first);
+      await controller.selectTrack(AudioTrackCatalog.tracksByBpm(120).first);
 
+      // faster: 120 -> 123
       await controller.fasterManual();
-      expect(controller.playbackSpeed, 1.2);
-      expect(controller.effectiveBpm, 192);
+      expect(controller.effectiveBpm, 123);
+      expect(controller.playbackSpeed,
+          moreOrLessEquals(123 / 120, epsilon: 0.0001),);
 
+      // slower: back to 120
       await controller.slowerManual();
-      expect(controller.playbackSpeed, 1.0);
-      expect(controller.effectiveBpm, 160);
+      expect(controller.effectiveBpm, 120);
+      expect(controller.playbackSpeed, moreOrLessEquals(1.0, epsilon: 0.0001));
 
       await controller.dispose();
     });
