@@ -11,7 +11,7 @@ class AudioControllerConfig {
   final double maxPlaybackSpeed;
 
   /// Increment for manual speed adjustments (e.g., 0.1x per tap).
-  final double speedAdjustmentStep;
+  // (removed raw speed step — manual controls now use BPM steps)
 
   /// Default crossfade duration when transitioning between tracks.
   /// Not used by this controller directly; passed to crossfade layer.
@@ -20,7 +20,6 @@ class AudioControllerConfig {
   const AudioControllerConfig({
     this.minPlaybackSpeed = 0.5,
     this.maxPlaybackSpeed = 2.0,
-    this.speedAdjustmentStep = 0.1,
     this.crossfadeDuration = const Duration(seconds: 3),
   });
 }
@@ -38,6 +37,7 @@ class AudioControllerConfig {
 class AudioController {
   final AudioPlaybackBackend _playbackService;
   final AudioControllerConfig config;
+  int _manualTempoStepBpm = 3;
 
   AudioTrack? _currentTrack;
   double _desiredPlaybackSpeed = 1.0;
@@ -56,8 +56,12 @@ class AudioController {
   AudioController({
     AudioPlaybackBackend? playbackService,
     AudioControllerConfig? config,
+    int? initialManualTempoStepBpm,
   })  : _playbackService = playbackService ?? AudioPlaybackService(),
         config = config ?? const AudioControllerConfig() {
+    if (initialManualTempoStepBpm != null && initialManualTempoStepBpm > 0) {
+      _manualTempoStepBpm = initialManualTempoStepBpm;
+    }
     _wireBackendStreams();
   }
 
@@ -168,10 +172,9 @@ class AudioController {
   /// Stop playback and clear the current track.
   Future<void> stop() async {
     await _playbackService.stop();
-    _currentTrack = null;
-    _currentBpmGroup = null;
-    _addCurrentTrack(null);
-    _addEffectiveBpm(0);
+    // Preserve the selected track and bpm group so the UI can resume
+    // without a full reload. Backend stop() now seeks to zero and emits
+    // a ready state.
   }
 
   /// Move to the next track in the current BPM group.
@@ -210,23 +213,32 @@ class AudioController {
   /// Increase playback speed (manual tempo increase).
   /// Limited by [config.maxPlaybackSpeed].
   Future<void> fasterManual() async {
-    final newSpeed = (_desiredPlaybackSpeed + config.speedAdjustmentStep)
-        .clamp(config.minPlaybackSpeed, config.maxPlaybackSpeed)
-        .toDouble();
-    if (newSpeed != _desiredPlaybackSpeed) {
-      await _playbackService.setPlaybackSpeed(newSpeed);
-    }
+    // Increase effective BPM by manual tempo step and select best matching track.
+    final currentEffective = effectiveBpm;
+    final target = currentEffective + _manualTempoStepBpm;
+    await selectTrackForTargetBpm(target);
   }
 
   /// Decrease playback speed (manual tempo decrease).
   /// Limited by [config.minPlaybackSpeed].
   Future<void> slowerManual() async {
-    final newSpeed = (_desiredPlaybackSpeed - config.speedAdjustmentStep)
-        .clamp(config.minPlaybackSpeed, config.maxPlaybackSpeed)
-        .toDouble();
-    if (newSpeed != _desiredPlaybackSpeed) {
-      await _playbackService.setPlaybackSpeed(newSpeed);
-    }
+    // Decrease effective BPM by manual tempo step and select best matching track.
+    final currentEffective = effectiveBpm;
+    final target = (currentEffective - _manualTempoStepBpm).clamp(1, 9999);
+    await selectTrackForTargetBpm(target);
+  }
+
+  /// Update the manual tempo step in beats-per-minute used by faster/slower
+  /// manual controls at runtime.
+  void updateManualTempoStepBpm(int value) {
+    // Harden range to 1..10 BPM
+    final clamped = value.clamp(1, 10).toInt();
+    _manualTempoStepBpm = clamped;
+  }
+
+  /// Select a specific track and set an explicit playback speed for it.
+  Future<void> selectTrackWithSpeed(AudioTrack track, double speed) async {
+    await _loadTrack(track, playbackSpeed: speed);
   }
 
   /// Set playback speed directly.
@@ -241,6 +253,19 @@ class AudioController {
   /// Find and load the best track to achieve a target effective BPM.
   /// Returns true if a suitable track was found and loaded, false otherwise.
   Future<bool> selectTrackForTargetBpm(int targetEffectiveBpm) async {
+    // If the current track can reach the target BPM by adjusting speed
+    // within limits, just change the playback speed and preserve position.
+    if (_currentTrack != null) {
+      final requiredForCurrent = targetEffectiveBpm / _currentTrack!.baseBpm;
+      if (requiredForCurrent >= config.minPlaybackSpeed &&
+          requiredForCurrent <= config.maxPlaybackSpeed) {
+        await setPlaybackSpeed(requiredForCurrent);
+        _addEffectiveBpm(effectiveBpm);
+        return true;
+      }
+    }
+
+    // Otherwise find the best track and load it once.
     final bestTrack = AudioTrackCatalog.findBestTrack(
       targetEffectiveBpm: targetEffectiveBpm,
       minSpeed: config.minPlaybackSpeed,

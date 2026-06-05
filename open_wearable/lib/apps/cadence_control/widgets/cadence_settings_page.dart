@@ -17,6 +17,7 @@ class CadenceSettingsPage extends StatefulWidget {
 class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late final TextEditingController _ageController;
   late final TextEditingController _maxHeartRateController;
+  late final TextEditingController _manualTempoController;
   late AthleteGender _selectedGender;
 
   @override
@@ -28,12 +29,16 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _maxHeartRateController = TextEditingController(
       text: widget.initialSettings.maxHeartRate.toString(),
     );
+    _manualTempoController = TextEditingController(
+      text: widget.initialSettings.manualTempoStepBpm.toString(),
+    );
   }
 
   @override
   void dispose() {
     _ageController.dispose();
     _maxHeartRateController.dispose();
+    _manualTempoController.dispose();
     super.dispose();
   }
 
@@ -41,11 +46,16 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     final parsedAge = int.tryParse(_ageController.text.trim());
     final parsedMaxHeartRate =
         int.tryParse(_maxHeartRateController.text.trim());
+    var parsedManual = int.tryParse(_manualTempoController.text.trim()) ??
+        widget.initialSettings.manualTempoStepBpm;
+    if (parsedManual < 1) parsedManual = 1;
+    if (parsedManual > 10) parsedManual = 10;
 
     final nextSettings = widget.initialSettings.copyWith(
       age: parsedAge,
       gender: _selectedGender,
       maxHeartRate: parsedMaxHeartRate,
+      manualTempoStepBpm: parsedManual,
     );
 
     Navigator.of(context).pop(nextSettings);
@@ -126,6 +136,15 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                     decoration: const InputDecoration(
                       labelText: 'Max Heart Rate',
                       suffixText: 'BPM',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _manualTempoController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Manual tempo step',
+                      suffixText: 'BPM (1-10)',
                     ),
                   ),
                 ],
