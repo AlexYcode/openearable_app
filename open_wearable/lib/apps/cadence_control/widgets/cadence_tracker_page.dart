@@ -562,16 +562,24 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _audioController?.updateManualTempoStepBpm(_settings.manualTempoStepBpm);
   }
 
-  Future<void> _playPauseAudio() async {
-    final controller = _audioController;
-    if (controller == null) {
-      return;
-    }
-    if (_audioPlaybackState == AudioPlaybackState.playing) {
-      await controller.pause();
-    } else {
-      await controller.play();
-    }
+  // Future<void> _playPauseAudio() async {
+  //   final controller = _audioController;
+  //   if (controller == null) {
+  //     return;
+  //   }
+  //   if (_audioPlaybackState == AudioPlaybackState.playing) {
+  //     await controller.pause();
+  //   } else {
+  //     await controller.play();
+  //   }
+  // }
+
+  Future<void> _playAudio() async {
+    await _audioController?.play();
+  }
+
+  Future<void> _pauseAudio() async {
+    await _audioController?.pause();
   }
 
   Future<void> _stopAudio() async {
@@ -798,7 +806,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           effectiveBpm: _audioEffectiveBpm,
           playbackState: _audioPlaybackState,
           onPrevious: _previousAudioTrack,
-          onPlayPause: _playPauseAudio,
+          // onPlayPause: _playPauseAudio,
+          onPlay: _playAudio,
+          onPause: _pauseAudio,
           onStop: _stopAudio,
           onNext: _nextAudioTrack,
           onSlower: _slowerAudio,
@@ -904,7 +914,9 @@ class _BundledAudioControlCard extends StatelessWidget {
   final int effectiveBpm;
   final AudioPlaybackState playbackState;
   final VoidCallback onPrevious;
-  final VoidCallback onPlayPause;
+  // final VoidCallback onPlayPause;
+  final VoidCallback onPlay;
+  final VoidCallback onPause;
   final VoidCallback onStop;
   final VoidCallback onNext;
   final VoidCallback onSlower;
@@ -917,7 +929,9 @@ class _BundledAudioControlCard extends StatelessWidget {
     required this.effectiveBpm,
     required this.playbackState,
     required this.onPrevious,
-    required this.onPlayPause,
+    // required this.onPlayPause,
+    required this.onPlay,
+    required this.onPause,
     required this.onStop,
     required this.onNext,
     required this.onSlower,
@@ -931,11 +945,11 @@ class _BundledAudioControlCard extends StatelessWidget {
     final baseBpmLabel = track?.baseBpm.toString() ?? '--';
     final speedLabel = playbackSpeed.toStringAsFixed(2);
     final effectiveLabel = effectiveBpm > 0 ? effectiveBpm.toString() : '--';
-    final playPauseLabel =
-        playbackState == AudioPlaybackState.playing ? 'Pause' : 'Play';
-    final playPauseIcon = playbackState == AudioPlaybackState.playing
-        ? Icons.pause_rounded
-        : Icons.play_arrow_rounded;
+    // final playPauseLabel =
+    //     playbackState == AudioPlaybackState.playing ? 'Pause' : 'Play';
+    // final playPauseIcon = playbackState == AudioPlaybackState.playing
+    //     ? Icons.pause_rounded
+    //     : Icons.play_arrow_rounded;
 
     return Card(
       child: Padding(
@@ -963,7 +977,7 @@ class _BundledAudioControlCard extends StatelessWidget {
             Text(trackLabel),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 12,
+              spacing: 6,
               runSpacing: 6,
               children: [
                 _AudioStatChip(label: 'Base BPM', value: baseBpmLabel),
@@ -971,7 +985,7 @@ class _BundledAudioControlCard extends StatelessWidget {
                 _AudioStatChip(label: 'Effective BPM', value: effectiveLabel),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             // Compact base-BPM selector derived from bundled catalog. Selecting
             // a bucket picks the first track in that BPM and sets speed 1.0x.
             Builder(builder: (context) {
@@ -983,6 +997,8 @@ class _BundledAudioControlCard extends StatelessWidget {
               if (bpms.isEmpty) return const SizedBox.shrink();
               final selected = track?.baseBpm ?? bpms.first;
               return Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   const Text('Base BPM:'),
                   const SizedBox(width: 8),
@@ -1003,39 +1019,66 @@ class _BundledAudioControlCard extends StatelessWidget {
                 ],
               );
             },),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                OutlinedButton.icon(
-                  onPressed: onPrevious,
-                  icon: const Icon(Icons.skip_previous_rounded),
-                  label: const Text('Previous'),
+                // Row 1: Play, Pause, Stop
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: onPlay,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('Play'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onPause,
+                      icon: const Icon(Icons.pause_rounded),
+                      label: const Text('Pause'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onStop,
+                      icon: const Icon(Icons.stop_rounded),
+                      label: const Text('Stop'),
+                    ),
+                  ],
                 ),
-                FilledButton.icon(
-                  onPressed: onPlayPause,
-                  icon: Icon(playPauseIcon),
-                  label: Text(playPauseLabel),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onPrevious,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                      label: const Text('Previous'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onNext,
+                      icon: const Icon(Icons.skip_next_rounded),
+                      label: const Text('Next'),
+                    ),
+                  ],
                 ),
-                OutlinedButton.icon(
-                  onPressed: onStop,
-                  icon: const Icon(Icons.stop_rounded),
-                  label: const Text('Stop'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onNext,
-                  icon: const Icon(Icons.skip_next_rounded),
-                  label: const Text('Next'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onSlower,
-                  icon: const Icon(Icons.remove_rounded),
-                  label: const Text('Slower'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onFaster,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Faster'),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onSlower,
+                      icon: const Icon(Icons.remove_rounded),
+                      label: const Text('Slower'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onFaster,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Faster'),
+                    ),
+                  ],
                 ),
               ],
             ),
