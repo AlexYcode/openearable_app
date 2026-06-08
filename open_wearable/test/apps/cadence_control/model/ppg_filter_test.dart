@@ -9,7 +9,7 @@ void main() {
       expect(config.analysisWindowSeconds, equals(8.0));
       expect(config.minimumWindowSeconds, equals(4.0));
       expect(config.reevaluationIntervalSeconds, equals(1.0));
-      expect(config.detectorMode, equals(PpgDetectorMode.localMaxima));
+      expect(config.detectorMode, equals(PpgDetectorMode.msptdFastV2));
     });
 
     test('custom configuration is accepted', () {
@@ -17,13 +17,13 @@ void main() {
         analysisWindowSeconds: 10.0,
         minimumWindowSeconds: 5.0,
         reevaluationIntervalSeconds: 0.5,
-        detectorMode: PpgDetectorMode.msptdFastV2,
+        detectorMode: PpgDetectorMode.localMaxima,
       );
 
       expect(config.analysisWindowSeconds, equals(10.0));
       expect(config.minimumWindowSeconds, equals(5.0));
       expect(config.reevaluationIntervalSeconds, equals(0.5));
-      expect(config.detectorMode, equals(PpgDetectorMode.msptdFastV2));
+      expect(config.detectorMode, equals(PpgDetectorMode.localMaxima));
     });
 
     test('valid configuration constraints pass', () {
@@ -43,16 +43,16 @@ void main() {
   });
 
   group('PpgFilterConfig detector modes', () {
-    test('localMaxima mode is default', () {
+    test('msptdFastV2 mode is default', () {
       const config = PpgFilterConfig();
-      expect(config.detectorMode, equals(PpgDetectorMode.localMaxima));
+      expect(config.detectorMode, equals(PpgDetectorMode.msptdFastV2));
     });
 
-    test('msptdFastV2 mode can be selected', () {
+    test('localMaxima mode can be selected', () {
       const config = PpgFilterConfig(
-        detectorMode: PpgDetectorMode.msptdFastV2,
+        detectorMode: PpgDetectorMode.localMaxima,
       );
-      expect(config.detectorMode, equals(PpgDetectorMode.msptdFastV2));
+      expect(config.detectorMode, equals(PpgDetectorMode.localMaxima));
     });
 
     test('comparison mode can be selected', () {
@@ -72,14 +72,14 @@ void main() {
         timestampExponent: -3,
       );
 
-      expect(filter.config.detectorMode, equals(PpgDetectorMode.localMaxima));
+      expect(filter.config.detectorMode, equals(PpgDetectorMode.msptdFastV2));
       expect(filter.config.analysisWindowSeconds, equals(8.0));
     });
 
     test('PpgFilter accepts custom config', () {
       final stream = Stream<PpgOpticalSample>.empty();
       const config = PpgFilterConfig(
-        detectorMode: PpgDetectorMode.msptdFastV2,
+        detectorMode: PpgDetectorMode.localMaxima,
         analysisWindowSeconds: 10.0,
       );
       final filter = PpgFilter(
@@ -90,7 +90,7 @@ void main() {
       );
 
       expect(filter.config, equals(config));
-      expect(filter.config.detectorMode, equals(PpgDetectorMode.msptdFastV2));
+      expect(filter.config.detectorMode, equals(PpgDetectorMode.localMaxima));
       expect(filter.config.analysisWindowSeconds, equals(10.0));
     });
   });

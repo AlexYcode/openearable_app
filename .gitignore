@@ -171,4 +171,5 @@ open_wearable/devtools_options.yaml
 **/Flutter/GeneratedPluginRegistrant.*
 
 # Development files
-myDevFiles/
+**/myDevFiles/
+**/test/test_outputs/

@@ -10,6 +10,9 @@ import 'package:open_wearable/apps/cadence_control/model/cadence_estimator_confi
 import 'package:open_wearable/apps/cadence_control/model/cadence_quality.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_reading.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/audio_controller.dart';
+import 'package:open_wearable/apps/cadence_control/model/audio_playback_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/audio_track.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
@@ -23,7 +26,7 @@ import 'package:provider/provider.dart';
 class CadenceControlPage extends StatefulWidget {
   final Wearable wearable;
   final Wearable? polarCompanionWearable;
-  final Sensor ppgSensor;
+  final Sensor? ppgSensor;
   final Sensor? accelerometerSensor;
   final Sensor? opticalTemperatureSensor;
 
@@ -31,7 +34,7 @@ class CadenceControlPage extends StatefulWidget {
     super.key,
     required this.wearable,
     this.polarCompanionWearable,
-    required this.ppgSensor,
+    this.ppgSensor,
     this.accelerometerSensor,
     this.opticalTemperatureSensor,
   });
@@ -45,11 +48,22 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   Stream<(int, double)>? _displayPpgSignalStream;
   Stream<double?>? _heartRateStream;
   Stream<PpgSignalQuality>? _signalQualityStream;
+  Stream<SelectedHeartRateReading>? _selectedHeartRateStream;
   Stream<CadenceReading>? _cadenceReadingStream;
   SensorConfigurationProvider? _sensorConfigProvider;
+  DualHrService? _dualHrService;
   StreamController<CadenceReading>? _cadenceReadingController;
   StreamSubscription<PpgMotionSample>? _cadenceMotionSubscription;
   CadenceProfileSettings _settings = const CadenceProfileSettings.defaults();
+  AudioController? _audioController;
+  StreamSubscription<AudioTrack?>? _audioTrackSubscription;
+  StreamSubscription<double>? _audioSpeedSubscription;
+  StreamSubscription<int>? _audioEffectiveBpmSubscription;
+  StreamSubscription<AudioPlaybackState>? _audioStateSubscription;
+  AudioTrack? _currentAudioTrack;
+  double _audioPlaybackSpeed = 1.0;
+  int _audioEffectiveBpm = 0;
+  AudioPlaybackState _audioPlaybackState = AudioPlaybackState.idle;
 
   @override
   void initState() {
@@ -59,6 +73,69 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         return;
       }
       _initializePipeline();
+      unawaited(_initializeAudioPlayback());
+    });
+  }
+
+  Future<void> _initializeAudioPlayback() async {
+    final controller = AudioController(
+      initialManualTempoStepBpm: _settings.manualTempoStepBpm,
+    );
+    _audioController = controller;
+    controller.initialize();
+
+    _audioTrackSubscription = controller.currentTrackStream.listen((track) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _currentAudioTrack = track;
+      });
+    });
+    _audioSpeedSubscription = controller.playbackSpeedStream.listen((speed) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _audioPlaybackSpeed = speed;
+      });
+    });
+    _audioEffectiveBpmSubscription =
+        controller.effectiveBpmStream.listen((bpm) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _audioEffectiveBpm = bpm;
+      });
+    });
+    _audioStateSubscription = controller.stateStream.listen((state) {
+      debugPrint(
+        '[cadence audio] emitted=${state.name}; '
+        'getter=${controller.state.name}; '
+        'track=${controller.currentTrack?.id}; '
+        'speed=${controller.playbackSpeed.toStringAsFixed(3)}',
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _audioPlaybackState = state;
+      });
+    });
+
+    final initialTrack = AudioTrackCatalog.allTracks.first;
+    await controller.selectTrack(initialTrack);
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _currentAudioTrack = controller.currentTrack;
+      _audioPlaybackSpeed = controller.playbackSpeed;
+      _audioEffectiveBpm = controller.effectiveBpm;
+      _audioPlaybackState = controller.state;
     });
   }
 
@@ -70,6 +147,32 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final accelerometerSensor = widget.accelerometerSensor;
     final opticalTemperatureSensor = widget.opticalTemperatureSensor;
 
+    // If no PPG sensor, we can only display HR data (no cadence, no PPG signal)
+    if (ppgSensor == null) {
+      // Polar-only mode: setup dual HR service only
+      Stream<HeartRateReading>? polarHrReadingStream;
+      DualHrService? dualHrService;
+      Stream<SelectedHeartRateReading>? selectedHeartRateStream;
+
+      if (widget.polarCompanionWearable != null) {
+        polarHrReadingStream =
+            _buildPolarHeartRateStream(widget.polarCompanionWearable!);
+        dualHrService = DualHrService(
+          openEarableHrStream:
+              Stream.empty(), // No OpenEarable HR in Polar-only mode
+          polarHrStream: polarHrReadingStream,
+        );
+        selectedHeartRateStream = dualHrService.selectedControllerHr;
+      }
+
+      setState(() {
+        _selectedHeartRateStream = selectedHeartRateStream;
+        _dualHrService = dualHrService;
+      });
+      return;
+    }
+
+    // PPG available: full pipeline with cadence estimation and dual HR
     final sampleFreq = _configureSensorForStreaming(
       ppgSensor,
       configProvider,
@@ -202,11 +305,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             ),
           )
           .asBroadcastStream();
-      
+
       // Wire the real Polar H10 HeartRateSensor stream
       polarHrReadingStream =
           _buildPolarHeartRateStream(widget.polarCompanionWearable!);
-      
+
       dualHrService = DualHrService(
         openEarableHrStream: openEarableHrReadingStream,
         polarHrStream: polarHrReadingStream,
@@ -232,6 +335,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_cadenceMotionSubscription?.cancel());
     unawaited(_cadenceReadingController?.close());
     _dualHrService?.dispose();
+    unawaited(_audioTrackSubscription?.cancel());
+    unawaited(_audioSpeedSubscription?.cancel());
+    unawaited(_audioEffectiveBpmSubscription?.cancel());
+    unawaited(_audioStateSubscription?.cancel());
+    unawaited(_audioController?.dispose());
     _ppgFilter?.dispose();
     super.dispose();
   }
@@ -456,6 +564,58 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     setState(() {
       _settings = nextSettings;
     });
+    // Update controller manual step without reconstructing player.
+    _audioController?.updateManualTempoStepBpm(_settings.manualTempoStepBpm);
+  }
+
+  // Future<void> _playPauseAudio() async {
+  //   final controller = _audioController;
+  //   if (controller == null) {
+  //     return;
+  //   }
+  //   if (_audioPlaybackState == AudioPlaybackState.playing) {
+  //     await controller.pause();
+  //   } else {
+  //     await controller.play();
+  //   }
+  // }
+
+  Future<void> _playAudio() async {
+    await _audioController?.play();
+  }
+
+  Future<void> _pauseAudio() async {
+    await _audioController?.pause();
+  }
+
+  Future<void> _stopAudio() async {
+    await _audioController?.stop();
+  }
+
+  Future<void> _nextAudioTrack() async {
+    await _audioController?.nextTrack();
+  }
+
+  Future<void> _previousAudioTrack() async {
+    await _audioController?.previousTrack();
+  }
+
+  Future<void> _slowerAudio() async {
+    await _audioController?.slowerManual();
+  }
+
+  Future<void> _fasterAudio() async {
+    await _audioController?.fasterManual();
+  }
+
+  Future<void> _selectManualBaseBpm(int bpm) async {
+    final controller = _audioController;
+    if (controller == null) return;
+    final group = AudioTrackCatalog.tracksByBpm(bpm);
+    if (group.isEmpty) return;
+    final first = group.first;
+    // Controller._loadTrack preserves playing/paused intent; just select.
+    await controller.selectTrackWithSpeed(first, 1.0);
   }
 
   String _heartRateZoneLabel(double bpm) {
@@ -478,7 +638,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
     return 'Zone 5';
   }
-  
+
   /*If no HR_max is available, use a default formula: 
     different formulas:
       Haskell & Fox: HRmax = 220 - age
@@ -555,8 +715,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         return Stream.empty();
       }
 
-      final sensorManager =
-          polarWearable.requireCapability<SensorManager>();
+      final sensorManager = polarWearable.requireCapability<SensorManager>();
       final sensors = sensorManager.sensors;
 
       // Find the HeartRateSensor among available sensors
@@ -573,16 +732,14 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       }
 
       // Convert HeartRateSensorValue stream to HeartRateReading stream
-      return hrSensor.sensorStream
-          .map<HeartRateReading>((sensorValue) {
-            final bpm = sensorValue.heartRateBpm.toDouble();
-            return _buildHeartRateReading(
-              bpm,
-              sourceTimestamp: sensorValue.timestamp,
-              highQuality: true,
-            );
-          })
-          .asBroadcastStream();
+      return hrSensor.sensorStream.map<HeartRateReading>((sensorValue) {
+        final bpm = sensorValue.heartRateBpm.toDouble();
+        return _buildHeartRateReading(
+          bpm,
+          sourceTimestamp: sensorValue.timestamp,
+          highQuality: true,
+        );
+      }).asBroadcastStream();
     } catch (e) {
       // If sensor extraction fails, return empty stream
       return Stream.empty();
@@ -596,6 +753,15 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final selectedHeartRateStream = _selectedHeartRateStream;
     final signalQualityStream = _signalQualityStream;
     final cadenceReadingStream = _cadenceReadingStream;
+    // In Polar-only mode: only need heartRateStream and selectedHeartRateStream
+    // In PPG mode: need all PPG-derived streams plus HR/cadence
+    final isPolarOnlyMode = widget.ppgSensor == null;
+    final isReady = isPolarOnlyMode
+        ? heartRateStream != null && selectedHeartRateStream != null
+        : displayPpgSignalStream != null &&
+            heartRateStream != null &&
+            signalQualityStream != null;
+
     return PlatformScaffold(
       appBar: PlatformAppBar(
         title: PlatformText('Cadence Control'),
@@ -606,9 +772,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         ],
       ),
-      body: displayPpgSignalStream == null ||
-              heartRateStream == null ||
-              signalQualityStream == null
+      body: !isReady
           ? const Center(child: PlatformCircularProgressIndicator())
           : _buildContent(
               context,
@@ -623,9 +787,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
 
   Widget _buildContent(
     BuildContext context,
-    Stream<(int, double)> displayPpgSignalStream,
-    Stream<double?> heartRateStream,
-    Stream<PpgSignalQuality> signalQualityStream,
+    Stream<(int, double)>? displayPpgSignalStream,
+    Stream<double?>? heartRateStream,
+    Stream<PpgSignalQuality>? signalQualityStream,
     Stream<CadenceReading>? cadenceReadingStream,
     Stream<SelectedHeartRateReading>? selectedHeartRateStream,
   ) {
@@ -641,6 +805,22 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           polarCompanionWearableName: widget.polarCompanionWearable?.name,
         ),
         const SizedBox(height: 12),
+        const SizedBox(height: 12),
+        _BundledAudioControlCard(
+          track: _currentAudioTrack,
+          playbackSpeed: _audioPlaybackSpeed,
+          effectiveBpm: _audioEffectiveBpm,
+          playbackState: _audioPlaybackState,
+          onPrevious: _previousAudioTrack,
+          // onPlayPause: _playPauseAudio,
+          onPlay: _playAudio,
+          onPause: _pauseAudio,
+          onStop: _stopAudio,
+          onNext: _nextAudioTrack,
+          onSlower: _slowerAudio,
+          onFaster: _fasterAudio,
+          onSelectBaseBpm: _selectManualBaseBpm,
+        ),
         _CadenceCard(
           cadenceStream: cadenceReadingStream,
           hasAccelerometer: widget.accelerometerSensor != null,
@@ -660,7 +840,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           builder: (context, snapshot) {
             final bpm = snapshot.data;
             return _MetricCard(
-                title: 'OpenEarable Heart Rate',
+              title: 'OpenEarable Heart Rate',
               subtitle: 'Beats Per Minute (BPM)',
               icon: Icons.favorite_rounded,
               value:
@@ -677,33 +857,35 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         const SizedBox(height: 12),
         if (heartRateStream != null)
-        StreamBuilder<double?>(
-          stream: heartRateStream,
-          builder: (context, snapshot) {
-            final bpm = snapshot.data;
-            final zone =
-                bpm != null && bpm.isFinite ? _heartRateZoneLabel(bpm) : '--';
-            return _MetricCard(
-              title: 'Heart-Rate Zone',
-              icon: Icons.flag_rounded,
-              value: zone,
-              unit: '',
-              subtitle: 'Heart-Rate Zone',
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        _SignalPanelCard(
-          title: 'OpenEarable PPG Baseline (filtered)',
-          subtitle:
-              'Live PPG, with band-pass filter (0.5-3.2 Hz); baseline optical heart-rate signal',
-          icon: Icons.show_chart_rounded,
-          chartStream: displayPpgSignalStream,
-          timestampExponent: widget.ppgSensor.timestampExponent,
-          fixedMeasureMin: null,
-          fixedMeasureMax: null,
-        ),
-        const SizedBox(height: 12),
+          StreamBuilder<double?>(
+            stream: heartRateStream,
+            builder: (context, snapshot) {
+              final bpm = snapshot.data;
+              final zone =
+                  bpm != null && bpm.isFinite ? _heartRateZoneLabel(bpm) : '--';
+              return _MetricCard(
+                title: 'Heart-Rate Zone',
+                icon: Icons.flag_rounded,
+                value: zone,
+                unit: '',
+                subtitle: 'Heart-Rate Zone',
+              );
+            },
+          ),
+        if (displayPpgSignalStream != null) ...[
+          const SizedBox(height: 12),
+          _SignalPanelCard(
+            title: 'OpenEarable PPG Baseline (filtered)',
+            subtitle:
+                'Live PPG, with band-pass filter (0.5-3.2 Hz); baseline optical heart-rate signal',
+            icon: Icons.show_chart_rounded,
+            chartStream: displayPpgSignalStream,
+            timestampExponent: widget.ppgSensor!.timestampExponent,
+            fixedMeasureMin: null,
+            fixedMeasureMax: null,
+          ),
+          const SizedBox(height: 12),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
@@ -727,6 +909,216 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _BundledAudioControlCard extends StatelessWidget {
+  final AudioTrack? track;
+  final double playbackSpeed;
+  final int effectiveBpm;
+  final AudioPlaybackState playbackState;
+  final VoidCallback onPrevious;
+  // final VoidCallback onPlayPause;
+  final VoidCallback onPlay;
+  final VoidCallback onPause;
+  final VoidCallback onStop;
+  final VoidCallback onNext;
+  final VoidCallback onSlower;
+  final VoidCallback onFaster;
+  final ValueChanged<int>? onSelectBaseBpm;
+
+  const _BundledAudioControlCard({
+    required this.track,
+    required this.playbackSpeed,
+    required this.effectiveBpm,
+    required this.playbackState,
+    required this.onPrevious,
+    // required this.onPlayPause,
+    required this.onPlay,
+    required this.onPause,
+    required this.onStop,
+    required this.onNext,
+    required this.onSlower,
+    required this.onFaster,
+    this.onSelectBaseBpm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final trackLabel = track?.displayName ?? 'No bundled track loaded';
+    final baseBpmLabel = track?.baseBpm.toString() ?? '--';
+    final speedLabel = playbackSpeed.toStringAsFixed(2);
+    final effectiveLabel = effectiveBpm > 0 ? effectiveBpm.toString() : '--';
+    // final playPauseLabel =
+    //     playbackState == AudioPlaybackState.playing ? 'Pause' : 'Play';
+    // final playPauseIcon = playbackState == AudioPlaybackState.playing
+    //     ? Icons.pause_rounded
+    //     : Icons.play_arrow_rounded;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.library_music_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Bundled Audio',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(trackLabel),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _AudioStatChip(label: 'Base BPM', value: baseBpmLabel),
+                _AudioStatChip(label: 'Speed', value: '$speedLabel x'),
+                _AudioStatChip(label: 'Effective BPM', value: effectiveLabel),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Compact base-BPM selector derived from bundled catalog. Selecting
+            // a bucket picks the first track in that BPM and sets speed 1.0x.
+            Builder(
+              builder: (context) {
+                final bpms = AudioTrackCatalog.allTracks
+                    .map((t) => t.baseBpm)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                if (bpms.isEmpty) return const SizedBox.shrink();
+                final selected = track?.baseBpm ?? bpms.first;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Text('Base BPM:'),
+                    const SizedBox(width: 8),
+                    DropdownButton<int>(
+                      value: selected,
+                      items: bpms
+                          .map(
+                            (b) => DropdownMenuItem<int>(
+                              value: b,
+                              child: Text(b.toString()),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: onSelectBaseBpm == null
+                          ? null
+                          : (v) {
+                              if (v != null) onSelectBaseBpm?.call(v);
+                            },
+                    ),
+                    _AudioStatChip(
+                      label: 'State',
+                      value: playbackState.name,
+                    ),
+                  ],
+                );
+              },
+            ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: onPlay,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('Play'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onPause,
+                      icon: const Icon(Icons.pause_rounded),
+                      label: const Text('Pause'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onStop,
+                      icon: const Icon(Icons.stop_rounded),
+                      label: const Text('Stop'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onPrevious,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                      label: const Text('Previous'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onNext,
+                      icon: const Icon(Icons.skip_next_rounded),
+                      label: const Text('Next'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onSlower,
+                      icon: const Icon(Icons.remove_rounded),
+                      label: const Text('Slower'),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: onFaster,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Faster'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AudioStatChip extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _AudioStatChip({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Text(
+        '$label: $value',
+        style: Theme.of(context).textTheme.labelMedium,
+      ),
     );
   }
 }
