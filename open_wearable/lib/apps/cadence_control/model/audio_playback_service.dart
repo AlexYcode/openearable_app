@@ -107,10 +107,7 @@ class AudioPlaybackService implements AudioPlaybackBackend {
 
     _playerStateSubscription = _player!.playerStateStream.listen((playerState) {
       final newState = _mapPlayerState(playerState);
-      if (newState != _state) {
-        _state = newState;
-        _addState(_state);
-      }
+      _setState(newState);
     });
 
     _positionSubscription = _player!.positionStream.listen(_addPosition);
@@ -135,22 +132,43 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   Future<bool> loadTrack(AudioTrack track) async {
     try {
       _currentTrack = track;
-      _state = AudioPlaybackState.loading;
-      _addState(_state);
+      _setState(AudioPlaybackState.loading);
 
       await _player!.setAsset(track.assetPath);
       await _player!.setLoopMode(LoopMode.one);
       await _player!.setSpeed(_playbackSpeed);
 
-      _state = AudioPlaybackState.ready;
-      _addState(_state);
+      // Do not overwrite the player-derived state here. Let the player's
+      // `playerStateStream` be the authoritative source for ready/playing.
+      _syncStateFromPlayer();
       return true;
     } catch (e) {
-      _state = AudioPlaybackState.error;
-      _addState(_state);
+      _setState(AudioPlaybackState.error);
       return false;
     }
   }
+
+  // Future<bool> loadTrack(AudioTrack track) async {
+  //   final player = _player;
+  //   if (player == null) {
+  //     return false;
+  //   }
+
+  //   try {
+  //     _currentTrack = track;
+  //     _setState(AudioPlaybackState.loading);
+
+  //     await player.setAsset(track.assetPath);
+  //     await player.setLoopMode(LoopMode.one);
+  //     await player.setSpeed(_playbackSpeed);
+
+  //     _syncStateFromPlayer();
+  //     return true;
+  //   } catch (error) {
+  //     _setState(AudioPlaybackState.error);
+  //     return false;
+  //   }
+  // }
 
   @override
   Future<void> play() async {
@@ -160,21 +178,22 @@ class AudioPlaybackService implements AudioPlaybackBackend {
           _player!.processingState == ProcessingState.completed) {
         await _player!.seek(Duration.zero);
       }
-      // Do not await play() — it can remain pending until pause/stop/completion
-      // depending on the platform implementation. Run it and handle errors
-      // so the UI callback is not blocked.
+      // Schedule play without awaiting the Future to avoid blocking UI
+      // callbacks. The `playerStateStream` will emit the authoritative
+      // playback state transitions.
       _player!.play().catchError((error, stack) {
         if (error is PlayerException) {
           _handlePlayerError(error);
         } else {
-          _state = AudioPlaybackState.error;
-          _addState(_state);
+          _setState(AudioPlaybackState.error);
           debugPrint('AudioPlayer.play error: $error');
         }
       });
+      // A brief sync is acceptable but not required; the stream listener
+      // will update state when the player emits.
+      _syncStateFromPlayer();
     } catch (e) {
-      _state = AudioPlaybackState.error;
-      _addState(_state);
+      _setState(AudioPlaybackState.error);
     }
   }
 
@@ -195,11 +214,9 @@ class AudioPlaybackService implements AudioPlaybackBackend {
       await _player!.seek(Duration.zero);
       // Keep the currently selected track loaded so the user can Play again
       // without reloading the asset. Update state to 'ready' so UI shows Play.
-      _state = AudioPlaybackState.ready;
-      _addState(_state);
+      _setState(AudioPlaybackState.ready);
     } catch (e) {
-      _state = AudioPlaybackState.error;
-      _addState(_state);
+      _setState(AudioPlaybackState.error);
     }
   }
 
@@ -274,8 +291,7 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   }
 
   void _handlePlayerError(PlayerException error) {
-    _state = AudioPlaybackState.error;
-    _addState(_state);
+    _setState(AudioPlaybackState.error);
 
     final message = error.message ?? 'unknown';
     final indexPart = error.index != null ? ' index=${error.index}' : '';
@@ -294,5 +310,29 @@ class AudioPlaybackService implements AudioPlaybackBackend {
           : AudioPlaybackState.paused,
       ProcessingState.completed => AudioPlaybackState.completed,
     };
+  }
+
+  // Centralized setter that avoids redundant stream events when the state
+  // does not change.
+  void _setState(AudioPlaybackState nextState) {
+    if (_state == nextState) return;
+    _state = nextState;
+    _addState(_state);
+  }
+
+  // Synchronize the service's feature-level state from the player's
+  // current combined `PlayerState`. This keeps the `playerStateStream`
+  // authoritative for normal playback transitions.
+  void _syncStateFromPlayer() {
+    final player = _player;
+    if (player == null) return;
+    try {
+      // Some test fakes may not implement the `playerState` getter; guard
+      // against NoSuchMethodError and similar to keep tests deterministic.
+      final playerState = player.playerState;
+      _setState(_mapPlayerState(playerState));
+    } catch (_) {
+      // Fall back to relying on the playerStateStream subscription.
+    }
   }
 }

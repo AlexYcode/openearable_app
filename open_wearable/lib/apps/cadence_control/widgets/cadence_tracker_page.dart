@@ -110,6 +110,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       });
     });
     _audioStateSubscription = controller.stateStream.listen((state) {
+      debugPrint(
+        '[cadence audio] emitted=${state.name}; '
+        'getter=${controller.state.name}; '
+        'track=${controller.currentTrack?.id}; '
+        'speed=${controller.playbackSpeed.toStringAsFixed(3)}',
+      );
       if (!mounted) {
         return;
       }
@@ -907,7 +913,6 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 }
 
-
 class _BundledAudioControlCard extends StatelessWidget {
   final AudioTrack? track;
   final double playbackSpeed;
@@ -988,42 +993,49 @@ class _BundledAudioControlCard extends StatelessWidget {
             const SizedBox(height: 8),
             // Compact base-BPM selector derived from bundled catalog. Selecting
             // a bucket picks the first track in that BPM and sets speed 1.0x.
-            Builder(builder: (context) {
-              final bpms = AudioTrackCatalog.allTracks
-                  .map((t) => t.baseBpm)
-                  .toSet()
-                  .toList()
-                ..sort();
-              if (bpms.isEmpty) return const SizedBox.shrink();
-              final selected = track?.baseBpm ?? bpms.first;
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Text('Base BPM:'),
-                  const SizedBox(width: 8),
-                  DropdownButton<int>(
-                    value: selected,
-                    items: bpms
-                        .map((b) => DropdownMenuItem<int>(
+            Builder(
+              builder: (context) {
+                final bpms = AudioTrackCatalog.allTracks
+                    .map((t) => t.baseBpm)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                if (bpms.isEmpty) return const SizedBox.shrink();
+                final selected = track?.baseBpm ?? bpms.first;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Text('Base BPM:'),
+                    const SizedBox(width: 8),
+                    DropdownButton<int>(
+                      value: selected,
+                      items: bpms
+                          .map(
+                            (b) => DropdownMenuItem<int>(
                               value: b,
                               child: Text(b.toString()),
-                            ),)
-                        .toList(growable: false),
-                    onChanged: onSelectBaseBpm == null
-                        ? null
-                        : (v) {
-                            if (v != null) onSelectBaseBpm?.call(v);
-                          },
-                  ),
-                ],
-              );
-            },),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: onSelectBaseBpm == null
+                          ? null
+                          : (v) {
+                              if (v != null) onSelectBaseBpm?.call(v);
+                            },
+                    ),
+                    _AudioStatChip(
+                      label: 'State',
+                      value: playbackState.name,
+                    ),
+                  ],
+                );
+              },
+            ),
             Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Row 1: Play, Pause, Stop
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [

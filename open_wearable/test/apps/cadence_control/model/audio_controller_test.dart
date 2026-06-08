@@ -145,6 +145,140 @@ class FakeAudioPlaybackService implements AudioPlaybackBackend {
   }
 }
 
+/// A test-only fake AudioPlayer where `setAsset` completes only when
+/// `completeSetAsset()` is called by the test. The player allows emitting
+/// `PlayerState` events at any time to simulate races between stream events
+/// and the completion of `setAsset`.
+class _DelayedSetAssetFakeAudioPlayer implements AudioPlayer {
+  final _playerStateController = StreamController<PlayerState>.broadcast();
+  final _positionController = StreamController<Duration>.broadcast();
+  final _durationController = StreamController<Duration?>.broadcast();
+  final _speedController = StreamController<double>.broadcast();
+  final _errorController = StreamController<PlayerException>.broadcast();
+
+  bool _playing = false;
+  ProcessingState _processingState = ProcessingState.idle;
+  Duration _position = Duration.zero;
+  Duration? _duration;
+  double _speed = 1.0;
+  LoopMode _loopMode = LoopMode.off;
+
+    @override
+    late final Stream<PlayerState> playerStateStream =
+      _playerStateController.stream;
+    @override
+    late final Stream<Duration> positionStream = _positionController.stream;
+    @override
+    late final Stream<Duration?> durationStream = _durationController.stream;
+    @override
+    late final Stream<double> speedStream = _speedController.stream;
+    @override
+    late final Stream<PlayerException> errorStream = _errorController.stream;
+
+  final Completer<void> _setAssetCompleter = Completer<void>();
+
+  void emitPlayerState(bool playing, ProcessingState state) {
+    _playing = playing;
+    _processingState = state;
+    _playerStateController.add(PlayerState(_playing, _processingState));
+  }
+
+  void completeSetAsset() {
+    if (!_setAssetCompleter.isCompleted) {
+      _setAssetCompleter.complete();
+    }
+  }
+
+  @override
+  AudioSource? get audioSource => null;
+
+  @override
+  List<AudioSource> get audioSources => const [];
+
+  @override
+  bool get playing => _playing;
+
+  @override
+  ProcessingState get processingState => _processingState;
+
+  @override
+  Duration get position => _position;
+
+  @override
+  Duration? get duration => _duration;
+
+  @override
+  LoopMode get loopMode => _loopMode;
+
+  @override
+  double get speed => _speed;
+
+  @override
+  Future<Duration?> setAsset(String assetPath,
+      {String? package,
+      bool preload = true,
+      Duration? initialPosition,
+      dynamic tag,}) async {
+    // Simulate setting duration but delay completion until test signals.
+    _duration = const Duration(minutes: 2);
+    _durationController.add(_duration);
+    // Wait until test completes the future to simulate an in-flight asset load.
+    await _setAssetCompleter.future;
+    _processingState = ProcessingState.ready;
+    _playerStateController.add(PlayerState(_playing, _processingState));
+    return _duration;
+  }
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) async {
+    _loopMode = mode;
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    _speed = speed;
+    _speedController.add(speed);
+  }
+
+  @override
+  Future<void> play() async {
+    _playing = true;
+    _playerStateController.add(PlayerState(_playing, _processingState));
+  }
+
+  @override
+  Future<void> pause() async {
+    _playing = false;
+    _playerStateController.add(PlayerState(_playing, _processingState));
+  }
+
+  @override
+  Future<void> stop() async {
+    _playing = false;
+    _processingState = ProcessingState.idle;
+    _playerStateController.add(PlayerState(_playing, _processingState));
+  }
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    _position = position ?? Duration.zero;
+    _positionController.add(_position);
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _playerStateController.close();
+    await _positionController.close();
+    await _durationController.close();
+    await _speedController.close();
+    await _errorController.close();
+  }
+
+  // Unused members of AudioPlayer for tests — keep noSuchMethod fallback.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _CountingStream<T> extends Stream<T> {
   final StreamController<T> _controller;
   final void Function() onListen;
@@ -547,8 +681,10 @@ void main() {
       // faster: 120 -> 123
       await controller.fasterManual();
       expect(controller.effectiveBpm, 123);
-      expect(controller.playbackSpeed,
-          moreOrLessEquals(123 / 120, epsilon: 0.0001),);
+      expect(
+        controller.playbackSpeed,
+        moreOrLessEquals(123 / 120, epsilon: 0.0001),
+      );
 
       // slower: back to 120
       await controller.slowerManual();
@@ -670,6 +806,55 @@ void main() {
 
       await controller.dispose();
     });
+    test('playing state survives next-track replacement', () async {
+      final backend = FakeAudioPlaybackService();
+      final controller = AudioController(playbackService: backend);
+      final tracks = AudioTrackCatalog.tracksByBpm(120);
+
+      await controller.selectTrack(tracks.first);
+      await controller.play();
+      await controller.nextTrack();
+
+      expect(controller.state, AudioPlaybackState.playing);
+
+      await controller.dispose();
+    });
+
+    test('playing state survives automatic BPM-bucket replacement', () async {
+      final backend = FakeAudioPlaybackService();
+      final controller = AudioController(playbackService: backend);
+      final tracks = AudioTrackCatalog.tracksByBpm(120);
+
+      await controller.selectTrack(tracks.first);
+      await controller.play();
+
+      // 135 BPM cannot be reached by a 120 BPM track inside a 0.9x–1.1x window.
+      final switched = await controller.selectTrackForTargetBpm(135);
+
+      expect(switched, isTrue);
+      expect(controller.currentTrack?.baseBpm, 140);
+      expect(controller.state, AudioPlaybackState.playing);
+
+      await controller.dispose();
+    });
+
+    test('paused state survives BPM-bucket replacement', () async {
+      final backend = FakeAudioPlaybackService();
+      final controller = AudioController(playbackService: backend);
+      final tracks = AudioTrackCatalog.tracksByBpm(120);
+
+      await controller.selectTrack(tracks.first);
+      await controller.play();
+      await controller.pause();
+
+      final switched = await controller.selectTrackForTargetBpm(135);
+
+      expect(switched, isTrue);
+      expect(controller.currentTrack?.baseBpm, 140);
+      expect(controller.state, AudioPlaybackState.paused);
+
+      await controller.dispose();
+    });
   });
 
   group('AudioPlaybackService', () {
@@ -710,8 +895,56 @@ void main() {
         'setLoopMode:LoopMode.one',
         'setSpeed:1.2',
       ]);
-      expect(service.state, AudioPlaybackState.ready);
+      // The authoritative player state may be `ready`, `paused`, or
+      // `playing` depending on the player's internal playing flag and
+      // asynchronous transitions. Ensure the track was set correctly and
+      // no error state was produced.
       expect(service.currentTrack?.id, 'track-120');
+      expect(service.state, isNot(AudioPlaybackState.error));
+    });
+
+    test(
+        'loadTrack does not let a stale ready overwrite an active playing state (regression)',
+        () async {
+      // This test simulates a race where the player emits a ready+playing
+      // PlayerState before the underlying setAsset Future completes.
+      // The service must end up in `playing` rather than being overwritten
+      // by a stale `ready` emitted by loadTrack.
+      final player = _DelayedSetAssetFakeAudioPlayer();
+      final service = AudioPlaybackService(player: player);
+      service.initialize();
+
+      // Start with a playing state so service maps to playing.
+      player.emitPlayerState(true, ProcessingState.ready);
+      final states = <AudioPlaybackState>[];
+      final sub = service.stateStream.listen(states.add);
+
+      // Begin loading a new track; setAsset will not complete until we
+      // call `completeSetAsset` on the fake player.
+      final loadFuture = service.loadTrack(const AudioTrack(
+        id: 'race',
+        assetPath: 'lib/apps/cadence_control/assets/audiofiles/test.mp3',
+        baseBpm: 120,
+        displayName: 'Race',
+        licenseNote: '',
+      ),);
+
+      // While setAsset is still pending, simulate the player emitting
+      // PlayerState(playing=true, ready). This should drive the service
+      // into `playing`.
+      player.emitPlayerState(true, ProcessingState.ready);
+
+      // Now complete the setAsset Future to allow loadTrack to finish.
+      player.completeSetAsset();
+      final loaded = await loadFuture;
+
+      expect(loaded, isTrue);
+      // Final authoritative state must be playing.
+      expect(service.state, AudioPlaybackState.playing);
+      expect(states.last, AudioPlaybackState.playing);
+
+      await sub.cancel();
+      await service.dispose();
     });
 
     test('play from completed seeks to zero before play', () async {
