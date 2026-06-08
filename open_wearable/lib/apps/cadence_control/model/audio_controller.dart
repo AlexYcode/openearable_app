@@ -169,7 +169,9 @@ class AudioController {
     // 'ready' and the UI flips to a non-playing icon even though the
     // user had playback intent.
     if (_playIntent) {
-      await _playbackService.play();
+      // Do not await play here — schedule playback and let the backend's
+      // `playerStateStream` become authoritative for the resulting state.
+      _playbackService.play();
     } else if (wasPaused) {
       await _playbackService.pause();
     }
