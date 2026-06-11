@@ -4,36 +4,182 @@ enum AthleteGender {
   other,
 }
 
+const List<String> runningExperienceCategories = <String>[
+  'beginner',
+  'recreational',
+  'regular',
+  'experienced',
+];
+
+enum HrMaxSource {
+  entered,
+  tanakaEstimate,
+}
+
+extension HrMaxSourceLabel on HrMaxSource {
+  String get serializedLabel => switch (this) {
+        HrMaxSource.entered => 'entered',
+        HrMaxSource.tanakaEstimate => 'tanaka_estimate',
+      };
+}
+
 class CadenceProfileSettings {
+  static const String defaultParticipantId = 'participant-001';
+  static const String defaultRunningExperienceCategory = 'recreational';
+  static const Object _unset = Object();
+
+  final String participantId;
   final int age;
   final AthleteGender gender;
-  final int maxHeartRate;
+  final int? measuredMaxHeartRate;
+  final double weeklyRunningKm;
+  final String runningExperienceCategory;
+  final int? manualTargetHeartRateBpm;
   final int manualTempoStepBpm;
 
   const CadenceProfileSettings({
+    this.participantId = defaultParticipantId,
     required this.age,
     required this.gender,
-    required this.maxHeartRate,
+    int? measuredMaxHeartRate,
+    this.weeklyRunningKm = 0,
+    this.runningExperienceCategory = defaultRunningExperienceCategory,
+    this.manualTargetHeartRateBpm,
     this.manualTempoStepBpm = 3,
-  });
+    int? maxHeartRate,
+  }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
-      : age = 30,
+      : participantId = defaultParticipantId,
+        age = 30,
         gender = AthleteGender.other,
-        maxHeartRate = 190,
+        measuredMaxHeartRate = null,
+        weeklyRunningKm = 0,
+        runningExperienceCategory = defaultRunningExperienceCategory,
+        manualTargetHeartRateBpm = null,
         manualTempoStepBpm = 3;
 
+  double get estimatedMaxHeartRate => 208 - (0.7 * age);
+
+  int get effectiveMaxHeartRate {
+    final measured = measuredMaxHeartRate;
+    if (measured != null && measured > 0) {
+      return measured;
+    }
+    return estimatedMaxHeartRate.round();
+  }
+
+  HrMaxSource get hrMaxSource {
+    final measured = measuredMaxHeartRate;
+    if (measured != null && measured > 0) {
+      return HrMaxSource.entered;
+    }
+    return HrMaxSource.tanakaEstimate;
+  }
+
+  int get maxHeartRate => effectiveMaxHeartRate;
+
+  bool get hasManualTargetHeartRateOverride =>
+      manualTargetHeartRateBpm != null && manualTargetHeartRateBpm! > 0;
+
   CadenceProfileSettings copyWith({
-    int? age,
-    AthleteGender? gender,
-    int? maxHeartRate,
-    int? manualTempoStepBpm,
+    Object? participantId = _unset,
+    Object? age = _unset,
+    Object? gender = _unset,
+    Object? measuredMaxHeartRate = _unset,
+    Object? maxHeartRate = _unset,
+    Object? weeklyRunningKm = _unset,
+    Object? runningExperienceCategory = _unset,
+    Object? manualTargetHeartRateBpm = _unset,
+    Object? manualTempoStepBpm = _unset,
   }) {
     return CadenceProfileSettings(
-      age: age ?? this.age,
-      gender: gender ?? this.gender,
-      maxHeartRate: maxHeartRate ?? this.maxHeartRate,
-      manualTempoStepBpm: manualTempoStepBpm ?? this.manualTempoStepBpm,
+      participantId: participantId == _unset
+          ? this.participantId
+          : participantId as String,
+      age: age == _unset ? this.age : age as int,
+      gender: gender == _unset ? this.gender : gender as AthleteGender,
+      measuredMaxHeartRate: measuredMaxHeartRate != _unset
+          ? measuredMaxHeartRate as int?
+          : maxHeartRate != _unset
+              ? maxHeartRate as int?
+              : this.measuredMaxHeartRate,
+      weeklyRunningKm: weeklyRunningKm == _unset
+          ? this.weeklyRunningKm
+          : weeklyRunningKm as double,
+      runningExperienceCategory: runningExperienceCategory == _unset
+          ? this.runningExperienceCategory
+          : runningExperienceCategory as String,
+      manualTargetHeartRateBpm: manualTargetHeartRateBpm == _unset
+          ? this.manualTargetHeartRateBpm
+          : manualTargetHeartRateBpm as int?,
+      manualTempoStepBpm: manualTempoStepBpm == _unset
+          ? this.manualTempoStepBpm
+          : manualTempoStepBpm as int,
     );
+  }
+
+  static String? validateParticipantId(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Participant ID is required.';
+    }
+    return null;
+  }
+
+  static String? validateAge(String? value) {
+    final parsed = int.tryParse(value?.trim() ?? '');
+    if (parsed == null) {
+      return 'Age is required.';
+    }
+    if (parsed <= 0) {
+      return 'Age must be positive.';
+    }
+    return null;
+  }
+
+  static String? validateMeasuredMaxHeartRate(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return null;
+    }
+    final parsed = int.tryParse(text);
+    if (parsed == null || parsed <= 0) {
+      return 'Measured HRmax must be positive.';
+    }
+    return null;
+  }
+
+  static String? validateWeeklyRunningKm(String? value) {
+    final parsed = double.tryParse(value?.trim() ?? '');
+    if (parsed == null) {
+      return 'Weekly running distance is required.';
+    }
+    if (parsed < 0) {
+      return 'Weekly running distance must be non-negative.';
+    }
+    return null;
+  }
+
+  static String? validateManualTargetHeartRateBpm(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return null;
+    }
+    final parsed = int.tryParse(text);
+    if (parsed == null || parsed <= 0) {
+      return 'Manual target BPM must be positive.';
+    }
+    return null;
+  }
+
+  static String? validateManualTempoStepBpm(String? value) {
+    final parsed = int.tryParse(value?.trim() ?? '');
+    if (parsed == null) {
+      return 'Manual tempo step is required.';
+    }
+    if (parsed < 1 || parsed > 10) {
+      return 'Manual tempo step must be between 1 and 10 BPM.';
+    }
+    return null;
   }
 }

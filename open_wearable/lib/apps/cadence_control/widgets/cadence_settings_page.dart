@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
+import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 
 class CadenceSettingsPage extends StatefulWidget {
   final CadenceProfileSettings initialSettings;
@@ -15,19 +16,35 @@ class CadenceSettingsPage extends StatefulWidget {
 }
 
 class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _participantIdController;
   late final TextEditingController _ageController;
-  late final TextEditingController _maxHeartRateController;
+  late final TextEditingController _measuredMaxHeartRateController;
+  late final TextEditingController _weeklyRunningKmController;
+  late final TextEditingController _manualTargetHeartRateController;
   late final TextEditingController _manualTempoController;
   late AthleteGender _selectedGender;
+  late String _selectedExperienceCategory;
 
   @override
   void initState() {
     super.initState();
+    _participantIdController = TextEditingController(
+      text: widget.initialSettings.participantId,
+    );
     _selectedGender = widget.initialSettings.gender;
+    _selectedExperienceCategory =
+        widget.initialSettings.runningExperienceCategory;
     _ageController =
         TextEditingController(text: widget.initialSettings.age.toString());
-    _maxHeartRateController = TextEditingController(
-      text: widget.initialSettings.maxHeartRate.toString(),
+    _measuredMaxHeartRateController = TextEditingController(
+      text: widget.initialSettings.measuredMaxHeartRate?.toString() ?? '',
+    );
+    _weeklyRunningKmController = TextEditingController(
+      text: widget.initialSettings.weeklyRunningKm.toString(),
+    );
+    _manualTargetHeartRateController = TextEditingController(
+      text: widget.initialSettings.manualTargetHeartRateBpm?.toString() ?? '',
     );
     _manualTempoController = TextEditingController(
       text: widget.initialSettings.manualTempoStepBpm.toString(),
@@ -36,33 +53,145 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
 
   @override
   void dispose() {
+    _participantIdController.dispose();
     _ageController.dispose();
-    _maxHeartRateController.dispose();
+    _measuredMaxHeartRateController.dispose();
+    _weeklyRunningKmController.dispose();
+    _manualTargetHeartRateController.dispose();
     _manualTempoController.dispose();
     super.dispose();
   }
 
-  void _saveAndClose() {
-    final parsedAge = int.tryParse(_ageController.text.trim());
-    final parsedMaxHeartRate =
-        int.tryParse(_maxHeartRateController.text.trim());
-    var parsedManual = int.tryParse(_manualTempoController.text.trim()) ??
-        widget.initialSettings.manualTempoStepBpm;
-    if (parsedManual < 1) parsedManual = 1;
-    if (parsedManual > 10) parsedManual = 10;
+  CadenceProfileSettings _previewSettings() {
+    final participantId = _participantIdController.text.trim();
+    final parsedAge =
+        int.tryParse(_ageController.text.trim()) ?? widget.initialSettings.age;
+    final parsedMeasuredMaxHeartRate = int.tryParse(
+      _measuredMaxHeartRateController.text.trim(),
+    );
+    final parsedWeeklyRunningKm = double.tryParse(
+      _weeklyRunningKmController.text.trim(),
+    );
+    final parsedManualTargetHeartRate = int.tryParse(
+      _manualTargetHeartRateController.text.trim(),
+    );
+    final parsedManualTempo =
+        int.tryParse(_manualTempoController.text.trim()) ??
+            widget.initialSettings.manualTempoStepBpm;
 
-    final nextSettings = widget.initialSettings.copyWith(
+    return widget.initialSettings.copyWith(
+      participantId: participantId.isEmpty
+          ? widget.initialSettings.participantId
+          : participantId,
       age: parsedAge,
       gender: _selectedGender,
-      maxHeartRate: parsedMaxHeartRate,
-      manualTempoStepBpm: parsedManual,
+      measuredMaxHeartRate: parsedMeasuredMaxHeartRate,
+      weeklyRunningKm:
+          parsedWeeklyRunningKm ?? widget.initialSettings.weeklyRunningKm,
+      runningExperienceCategory: _selectedExperienceCategory,
+      manualTargetHeartRateBpm: parsedManualTargetHeartRate,
+      manualTempoStepBpm: parsedManualTempo,
+    );
+  }
+
+  void _saveAndClose() {
+    final formState = _formKey.currentState;
+    if (formState == null || !formState.validate()) {
+      return;
+    }
+
+    final participantId = _participantIdController.text.trim();
+    final parsedAge = int.parse(_ageController.text.trim());
+    final parsedMeasuredMaxHeartRate =
+        _measuredMaxHeartRateController.text.trim().isEmpty
+            ? null
+            : int.parse(_measuredMaxHeartRateController.text.trim());
+    final parsedWeeklyRunningKm =
+        double.parse(_weeklyRunningKmController.text.trim());
+    final parsedManualTargetHeartRate =
+        _manualTargetHeartRateController.text.trim().isEmpty
+            ? null
+            : int.parse(_manualTargetHeartRateController.text.trim());
+    final parsedManualTempo = int.parse(_manualTempoController.text.trim());
+
+    final nextSettings = widget.initialSettings.copyWith(
+      participantId: participantId,
+      age: parsedAge,
+      gender: _selectedGender,
+      measuredMaxHeartRate: parsedMeasuredMaxHeartRate,
+      weeklyRunningKm: parsedWeeklyRunningKm,
+      runningExperienceCategory: _selectedExperienceCategory,
+      manualTargetHeartRateBpm: parsedManualTargetHeartRate,
+      manualTempoStepBpm: parsedManualTempo,
     );
 
     Navigator.of(context).pop(nextSettings);
   }
 
+  Widget _sectionCard(
+    BuildContext context, {
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 12),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryRow(BuildContext context, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 4,
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 6,
+            child: Text(value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatBpmValue(double bpm) {
+    final rounded = bpm.roundToDouble();
+    if ((bpm - rounded).abs() < 0.05) {
+      return rounded.toStringAsFixed(0);
+    }
+    return bpm.toStringAsFixed(1);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final previewSettings = _previewSettings();
+    final targetZone = defaultTargetHeartRateZone;
+    final activeMaxHeartRate = previewSettings.effectiveMaxHeartRate;
+
     return PlatformScaffold(
       appBar: PlatformAppBar(
         title: const Text('Cadence Settings'),
@@ -73,85 +202,201 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Runner Profile',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+      body: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _sectionCard(
+              context,
+              title: 'Participant',
+              children: [
+                TextFormField(
+                  controller: _participantIdController,
+                  textCapitalization: TextCapitalization.none,
+                  decoration: const InputDecoration(
+                    labelText: 'Participant ID',
+                    helperText: 'Use a pseudonymous ID only.',
+                  ),
+                  validator: CadenceProfileSettings.validateParticipantId,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _ageController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Age',
+                    suffixText: 'years',
+                  ),
+                  validator: CadenceProfileSettings.validateAge,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<AthleteGender>(
+                  initialValue: _selectedGender,
+                  decoration: const InputDecoration(labelText: 'Gender'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: AthleteGender.female,
+                      child: Text('Female'),
+                    ),
+                    DropdownMenuItem(
+                      value: AthleteGender.male,
+                      child: Text('Male'),
+                    ),
+                    DropdownMenuItem(
+                      value: AthleteGender.other,
+                      child: Text('Other'),
+                    ),
+                  ],
+                  validator: (value) =>
+                      value == null ? 'Gender is required.' : null,
+                  onChanged: (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() {
+                      _selectedGender = value;
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _measuredMaxHeartRateController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Measured HRmax (optional)',
+                    suffixText: 'BPM',
+                  ),
+                  validator:
+                      CadenceProfileSettings.validateMeasuredMaxHeartRate,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _weeklyRunningKmController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Weekly running distance',
+                    suffixText: 'km',
+                  ),
+                  validator: CadenceProfileSettings.validateWeeklyRunningKm,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedExperienceCategory,
+                  decoration: const InputDecoration(
+                    labelText: 'Running-experience category',
+                  ),
+                  items: runningExperienceCategories
+                      .map(
+                        (category) => DropdownMenuItem<String>(
+                          value: category,
+                          child: Text(category),
                         ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'These values define your baseline for target heart-rate zones.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _ageController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Age',
-                      suffixText: 'years',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<AthleteGender>(
-                    initialValue: _selectedGender,
-                    decoration: const InputDecoration(labelText: 'Gender'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: AthleteGender.female,
-                        child: Text('Female'),
-                      ),
-                      DropdownMenuItem(
-                        value: AthleteGender.male,
-                        child: Text('Male'),
-                      ),
-                      DropdownMenuItem(
-                        value: AthleteGender.other,
-                        child: Text('Other'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) {
-                        return;
-                      }
-                      setState(() {
-                        _selectedGender = value;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _maxHeartRateController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Max Heart Rate',
-                      suffixText: 'BPM',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _manualTempoController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Manual tempo step',
-                      suffixText: 'BPM (1-10)',
-                    ),
-                  ),
-                ],
-              ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() {
+                      _selectedExperienceCategory = value;
+                    });
+                  },
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Heart-rate target',
+              children: [
+                Text(
+                  'Research target. Application-specific zone model. Not medical advice.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _manualTargetHeartRateController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Manual target-BPM override (optional)',
+                    suffixText: 'BPM',
+                  ),
+                  validator:
+                      CadenceProfileSettings.validateManualTargetHeartRateBpm,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                _summaryRow(
+                  context,
+                  'Estimated HRmax',
+                  '${previewSettings.estimatedMaxHeartRate.round()} BPM',
+                ),
+                _summaryRow(
+                  context,
+                  'Active HRmax value',
+                  '${previewSettings.effectiveMaxHeartRate} BPM',
+                ),
+                _summaryRow(
+                  context,
+                  'Active HRmax source',
+                  previewSettings.hrMaxSource.serializedLabel,
+                ),
+                _summaryRow(
+                  context,
+                  'Default selected zone',
+                  '${targetZone.label} (${targetZone.description})',
+                ),
+                _summaryRow(
+                  context,
+                  'Zone percentage range',
+                  targetZone.percentageRangeLabel(),
+                ),
+                _summaryRow(
+                  context,
+                  'Calculated BPM bounds',
+                  targetZone.bpmRangeLabel(activeMaxHeartRate),
+                ),
+                _summaryRow(
+                  context,
+                  'Target-center BPM',
+                  '${_formatBpmValue(targetZone.targetCenterBpm(activeMaxHeartRate))} BPM',
+                ),
+                _summaryRow(
+                  context,
+                  'Manual override',
+                  previewSettings.hasManualTargetHeartRateOverride
+                      ? '${previewSettings.manualTargetHeartRateBpm} BPM (research override, not medical advice)'
+                      : 'None',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Audio manual control',
+              children: [
+                TextFormField(
+                  controller: _manualTempoController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Manual tempo step',
+                    suffixText: 'BPM (1-10)',
+                  ),
+                  validator: CadenceProfileSettings.validateManualTempoStepBpm,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
