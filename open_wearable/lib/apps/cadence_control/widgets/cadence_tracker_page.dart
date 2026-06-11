@@ -14,6 +14,7 @@ import 'package:open_wearable/apps/cadence_control/model/audio_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/audio_playback_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/audio_track.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
+import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/cadence_settings_page.dart';
@@ -618,35 +619,69 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     await controller.selectTrackWithSpeed(first, 1.0);
   }
 
-  String _heartRateZoneLabel(double bpm) {
-    final maxHeartRate = _settings.maxHeartRate.toDouble();
-    if (maxHeartRate <= 0) {
-      return 'Unknown';
+  String _formatBpmValue(double bpm) {
+    final rounded = bpm.roundToDouble();
+    if ((bpm - rounded).abs() < 0.05) {
+      return rounded.toStringAsFixed(0);
     }
-    final ratio = bpm / maxHeartRate;
-    if (ratio < 0.60) {
-      return 'Zone 1';
-    }
-    if (ratio < 0.70) {
-      return 'Zone 2';
-    }
-    if (ratio < 0.80) {
-      return 'Zone 3';
-    }
-    if (ratio < 0.90) {
-      return 'Zone 4';
-    }
-    return 'Zone 5';
+    return bpm.toStringAsFixed(1);
   }
 
-  /*If no HR_max is available, use a default formula: 
-    different formulas:
-      Haskell & Fox: HRmax = 220 - age
-      Tanaka, Monahan, Seals: HRmax = 208 - (0.7 * age)
-      Inbar: HRmax = 205.8 - (0.685 * age)
-      Neshkov: HRmax = 211 - (0.64 * age)
-      Oakland nonlinear: HRmax = 192 - (0.007 * age^2)
-   */
+  Widget _researchTargetCard(BuildContext context) {
+    final targetZone = defaultTargetHeartRateZone;
+    final effectiveMaxHeartRate = _settings.effectiveMaxHeartRate;
+    final manualOverride = _settings.manualTargetHeartRateBpm;
+    final targetCenterBpm = targetZone.targetCenterBpm(effectiveMaxHeartRate);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.track_changes_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Research Target',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('Participant ID: ${_settings.participantId}'),
+            Text(
+              'Active HRmax: $effectiveMaxHeartRate BPM (${_settings.hrMaxSource.serializedLabel})',
+            ),
+            Text(
+              'Selected target zone: ${targetZone.label} (${targetZone.description})',
+            ),
+            Text('Zone percentage range: ${targetZone.percentageRangeLabel()}'),
+            Text(
+              'Calculated BPM bounds: ${targetZone.bpmRangeLabel(effectiveMaxHeartRate)}',
+            ),
+            Text('Target center: ${_formatBpmValue(targetCenterBpm)} BPM'),
+            const SizedBox(height: 4),
+            Text(
+              manualOverride != null && manualOverride > 0
+                  ? 'Manual target override: $manualOverride BPM (research override, not medical advice)'
+                  : 'Manual target override: none',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   (String, String, IconData, Color) _presentCadenceQuality(
     CadenceQuality quality,
@@ -861,8 +896,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             stream: heartRateStream,
             builder: (context, snapshot) {
               final bpm = snapshot.data;
-              final zone =
-                  bpm != null && bpm.isFinite ? _heartRateZoneLabel(bpm) : '--';
+              final zone = bpm != null && bpm.isFinite
+                  ? classifyHeartRateZone(bpm, _settings.effectiveMaxHeartRate)
+                      .label
+                  : '--';
               return _MetricCard(
                 title: 'Heart-Rate Zone',
                 icon: Icons.flag_rounded,
@@ -872,6 +909,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               );
             },
           ),
+        const SizedBox(height: 12),
+        _researchTargetCard(context),
         if (displayPpgSignalStream != null) ...[
           const SizedBox(height: 12),
           _SignalPanelCard(
