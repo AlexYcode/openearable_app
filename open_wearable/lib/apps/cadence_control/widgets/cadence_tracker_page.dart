@@ -23,6 +23,10 @@ import 'package:open_wearable/models/wearable_display_group.dart';
 import 'package:open_wearable/view_models/sensor_configuration_provider.dart';
 import 'package:open_wearable/widgets/devices/devices_page.dart';
 import 'package:provider/provider.dart';
+import 'run_session_card.dart';
+import 'package:open_wearable/apps/cadence_control/model/run_session_controller.dart';
+import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/session_cue_service.dart';
 
 class CadenceControlPage extends StatefulWidget {
   final Wearable wearable;
@@ -65,6 +69,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   double _audioPlaybackSpeed = 1.0;
   int _audioEffectiveBpm = 0;
   AudioPlaybackState _audioPlaybackState = AudioPlaybackState.idle;
+  // Run session components (Cycle 5B)
+  RunSessionController? _runSessionController;
+  SessionCueService? _sessionCueService;
+  Timer? _runSessionTicker;
+  bool _debugSessionMode = false;
 
   @override
   void initState() {
@@ -75,7 +84,32 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       }
       _initializePipeline();
       unawaited(_initializeAudioPlayback());
+      // initialize run session controller and tick
+      _createRunSessionController(_debugSessionMode);
     });
+  }
+
+  void _createRunSessionController(bool debug) {
+    // Dispose existing controller/ticker safely
+    _runSessionTicker?.cancel();
+    _runSessionController?.dispose();
+
+    _sessionCueService = FakeSessionCueService();
+
+    final config = debug
+        ? RunSessionConfig(
+            warmupDuration: const Duration(seconds: 3),
+            countdownDuration: const Duration(seconds: 5),
+            targetRunDuration: const Duration(seconds: 5),
+            minimumCooldownGuidanceDuration: const Duration(seconds: 3),
+          )
+        : const RunSessionConfig();
+
+    _runSessionController = RunSessionController(config: config);
+    _runSessionTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      _runSessionController?.tickOneSecond();
+    });
+    if (mounted) setState(() {});
   }
 
   Future<void> _initializeAudioPlayback() async {
@@ -342,6 +376,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_audioStateSubscription?.cancel());
     unawaited(_audioController?.dispose());
     _ppgFilter?.dispose();
+    _runSessionTicker?.cancel();
+    _runSessionController?.dispose();
+    unawaited(_sessionCueService?.dispose());
     super.dispose();
   }
 
@@ -801,9 +838,79 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       appBar: PlatformAppBar(
         title: PlatformText('Cadence Control'),
         trailingActions: [
-          PlatformIconButton(
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: _openSettings,
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              switch (v) {
+                case 'session':
+                  // scroll/focus handled by UI; noop for now
+                  break;
+                case 'settings':
+                  _openSettings();
+                  break;
+                case 'participant':
+                  _openSettings();
+                  break;
+                case 'export':
+                  showDialog(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text('Export / share'),
+                      content: const Text('Planned for Cycle 7'),
+                    ),
+                  );
+                  break;
+                case 'debug':
+                  // toggle debug/test mode
+                  if (_runSessionController?.state.started == true) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Cannot toggle debug mode during an active session',
+                        ),
+                      ),
+                    );
+                  } else {
+                    _debugSessionMode = !_debugSessionMode;
+                    _createRunSessionController(_debugSessionMode);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          _debugSessionMode
+                              ? 'Debug session timings enabled'
+                              : 'Debug session timings disabled',
+                        ),
+                      ),
+                    );
+                  }
+                  break;
+                case 'about':
+                  showDialog(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text('About'),
+                      content: const Text(
+                        'Research prototype. Not a medical device. Use under supervision.',
+                      ),
+                    ),
+                  );
+                  break;
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'session', child: Text('Session')),
+              PopupMenuItem(value: 'settings', child: Text('Settings')),
+              PopupMenuItem(
+                value: 'participant',
+                child: Text('Participant setup'),
+              ),
+              PopupMenuItem(value: 'export', child: Text('Export/share')),
+              PopupMenuItem(value: 'debug', child: Text('Debug/test mode')),
+              PopupMenuItem(
+                value: 'about',
+                child: Text('About / research disclaimer'),
+              ),
+            ],
+            icon: const Icon(Icons.more_vert_rounded),
           ),
         ],
       ),
@@ -911,6 +1018,24 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
         const SizedBox(height: 12),
         _researchTargetCard(context),
+        const SizedBox(height: 12),
+        if (_runSessionController != null && _sessionCueService != null) ...[
+          if (_debugSessionMode)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8.0),
+              child: Text(
+                'Debug session timings enabled',
+                style: TextStyle(fontSize: 12, color: Colors.orange,),
+              ),
+            ),
+          RunSessionCard(
+            controller: _runSessionController!,
+            cueService: _sessionCueService!,
+            audioController: _audioController,
+            profileSettings: _settings,
+            debugMode: _debugSessionMode,
+          ),
+        ],
         if (displayPpgSignalStream != null) ...[
           const SizedBox(height: 12),
           _SignalPanelCard(
@@ -1479,7 +1604,7 @@ class _DualHrCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  'Dual HR (testing)',
+                  'Dual HR',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
