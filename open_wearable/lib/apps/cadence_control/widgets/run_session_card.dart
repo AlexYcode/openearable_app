@@ -31,6 +31,7 @@ class RunSessionCard extends StatefulWidget {
 class _RunSessionCardState extends State<RunSessionCard> {
   late StreamSubscription<RunSessionStateSnapshot> _sub;
   RunSessionStateSnapshot? _last;
+  RunSessionPhase? _lastPhaseEndCuePhase;
 
   @override
   void initState() {
@@ -49,17 +50,22 @@ class _RunSessionCardState extends State<RunSessionCard> {
     final last = _last;
     _last = snap;
 
-    // Play long cue on phase boundaries
+    // Reset per-phase end-cue guard when phase changes
     if (last == null || last.phase != snap.phase) {
-      await widget.cueService.playLongPhaseCue();
+      _lastPhaseEndCuePhase = null;
     }
 
-    // Countdown: play short cue each second
-    if (snap.phase == RunSessionPhase.countdown) {
-      final lastRem = last?.remaining.inSeconds;
-      final nowRem = snap.remaining.inSeconds;
-      if (lastRem == null || lastRem != nowRem) {
-        await widget.cueService.playShortCountdownCue();
+    // Play a countdown cue 5 seconds before the end of timed phases
+    const timedPhases = {
+      RunSessionPhase.warmup,
+      RunSessionPhase.targetRun,
+      RunSessionPhase.cooldown,
+    };
+
+    if (timedPhases.contains(snap.phase) && snap.remaining.inSeconds == 5) {
+      if (_lastPhaseEndCuePhase != snap.phase) {
+        _lastPhaseEndCuePhase = snap.phase;
+        unawaited(widget.cueService.playShortCountdownCue());
       }
     }
 
@@ -237,6 +243,12 @@ class _RunSessionCardState extends State<RunSessionCard> {
                   FilledButton(
                     onPressed: () => widget.controller.completeSession(),
                     child: const Text('Complete Session'),
+                  ),
+                if (snap.phase == RunSessionPhase.completed ||
+                    snap.phase == RunSessionPhase.earlyStopped)
+                  FilledButton(
+                    onPressed: () => widget.controller.resetSession(),
+                    child: const Text('New Session'),
                   ),
                 if (widget.debugMode)
                   FilledButton(

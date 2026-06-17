@@ -36,6 +36,9 @@ class CadenceProfileSettings {
   final String runningExperienceCategory;
   final int? manualTargetHeartRateBpm;
   final int manualTempoStepBpm;
+  final int sessionWarmupDurationSeconds;
+  final int sessionTargetRunDurationSeconds;
+  final int sessionCooldownGuidanceSeconds;
 
   const CadenceProfileSettings({
     this.participantId = defaultParticipantId,
@@ -47,6 +50,9 @@ class CadenceProfileSettings {
     this.manualTargetHeartRateBpm,
     this.manualTempoStepBpm = 3,
     int? maxHeartRate,
+    this.sessionWarmupDurationSeconds = 180,
+    this.sessionTargetRunDurationSeconds = 1200,
+    this.sessionCooldownGuidanceSeconds = 120,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
@@ -57,7 +63,35 @@ class CadenceProfileSettings {
         weeklyRunningKm = 0,
         runningExperienceCategory = defaultRunningExperienceCategory,
         manualTargetHeartRateBpm = null,
-        manualTempoStepBpm = 3;
+        manualTempoStepBpm = 3,
+        sessionWarmupDurationSeconds = 180,
+        sessionTargetRunDurationSeconds = 1200,
+        sessionCooldownGuidanceSeconds = 120;
+
+  static const List<int> allowedWarmupOptionsSeconds = <int>[
+    120,
+    150,
+    180,
+    210,
+    240,
+    270,
+    300,
+  ];
+  static const List<int> allowedTargetRunOptionsSeconds = <int>[
+    300,
+    600,
+    900,
+    1200,
+    1500,
+    1800,
+  ];
+  static const List<int> allowedCooldownGuidanceOptionsSeconds = <int>[
+    60,
+    120,
+    180,
+    240,
+    300,
+  ];
 
   double get estimatedMaxHeartRate => 208 - (0.7 * age);
 
@@ -92,6 +126,9 @@ class CadenceProfileSettings {
     Object? runningExperienceCategory = _unset,
     Object? manualTargetHeartRateBpm = _unset,
     Object? manualTempoStepBpm = _unset,
+    Object? sessionWarmupDurationSeconds = _unset,
+    Object? sessionTargetRunDurationSeconds = _unset,
+    Object? sessionCooldownGuidanceSeconds = _unset,
   }) {
     return CadenceProfileSettings(
       participantId: participantId == _unset
@@ -116,6 +153,15 @@ class CadenceProfileSettings {
       manualTempoStepBpm: manualTempoStepBpm == _unset
           ? this.manualTempoStepBpm
           : manualTempoStepBpm as int,
+      sessionWarmupDurationSeconds: sessionWarmupDurationSeconds == _unset
+          ? this.sessionWarmupDurationSeconds
+          : sessionWarmupDurationSeconds as int,
+      sessionTargetRunDurationSeconds: sessionTargetRunDurationSeconds == _unset
+          ? this.sessionTargetRunDurationSeconds
+          : sessionTargetRunDurationSeconds as int,
+      sessionCooldownGuidanceSeconds: sessionCooldownGuidanceSeconds == _unset
+          ? this.sessionCooldownGuidanceSeconds
+          : sessionCooldownGuidanceSeconds as int,
     );
   }
 

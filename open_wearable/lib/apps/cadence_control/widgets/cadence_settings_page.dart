@@ -25,6 +25,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late final TextEditingController _manualTempoController;
   late AthleteGender _selectedGender;
   late String _selectedExperienceCategory;
+  late int _selectedWarmupSeconds;
+  late int _selectedTargetRunSeconds;
+  late int _selectedCooldownSeconds;
 
   @override
   void initState() {
@@ -49,6 +52,12 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _manualTempoController = TextEditingController(
       text: widget.initialSettings.manualTempoStepBpm.toString(),
     );
+    _selectedWarmupSeconds =
+        widget.initialSettings.sessionWarmupDurationSeconds;
+    _selectedTargetRunSeconds =
+        widget.initialSettings.sessionTargetRunDurationSeconds;
+    _selectedCooldownSeconds =
+        widget.initialSettings.sessionCooldownGuidanceSeconds;
   }
 
   @override
@@ -91,6 +100,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       runningExperienceCategory: _selectedExperienceCategory,
       manualTargetHeartRateBpm: parsedManualTargetHeartRate,
       manualTempoStepBpm: parsedManualTempo,
+      sessionWarmupDurationSeconds: _selectedWarmupSeconds,
+      sessionTargetRunDurationSeconds: _selectedTargetRunSeconds,
+      sessionCooldownGuidanceSeconds: _selectedCooldownSeconds,
     );
   }
 
@@ -123,6 +135,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       runningExperienceCategory: _selectedExperienceCategory,
       manualTargetHeartRateBpm: parsedManualTargetHeartRate,
       manualTempoStepBpm: parsedManualTempo,
+      sessionWarmupDurationSeconds: _selectedWarmupSeconds,
+      sessionTargetRunDurationSeconds: _selectedTargetRunSeconds,
+      sessionCooldownGuidanceSeconds: _selectedCooldownSeconds,
     );
 
     Navigator.of(context).pop(nextSettings);
@@ -392,6 +407,75 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   ),
                   validator: CadenceProfileSettings.validateManualTempoStepBpm,
                   onChanged: (_) => setState(() {}),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Session protocol',
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedWarmupSeconds,
+                  decoration:
+                      const InputDecoration(labelText: 'Warmup duration'),
+                  items: CadenceProfileSettings.allowedWarmupOptionsSeconds
+                      .map(
+                        (s) => DropdownMenuItem<int>(
+                          value: s,
+                          child: Text(
+                            '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
+                          ),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _selectedWarmupSeconds = v;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedTargetRunSeconds,
+                  decoration:
+                      const InputDecoration(labelText: 'Target-run duration'),
+                  items: CadenceProfileSettings.allowedTargetRunOptionsSeconds
+                      .map((s) => DropdownMenuItem<int>(
+                            value: s,
+                            child: Text(
+                              '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
+                            ),
+                          ),)
+                      .toList(growable: false),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _selectedTargetRunSeconds = v;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedCooldownSeconds,
+                  decoration: const InputDecoration(
+                      labelText: 'Cooldown guidance duration',),
+                  items: CadenceProfileSettings
+                      .allowedCooldownGuidanceOptionsSeconds
+                      .map((s) => DropdownMenuItem<int>(
+                            value: s,
+                            child: Text(
+                              '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
+                            ),
+                          ),)
+                      .toList(growable: false),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _selectedCooldownSeconds = v;
+                    });
+                  },
                 ),
               ],
             ),

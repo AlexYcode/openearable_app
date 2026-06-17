@@ -121,6 +121,16 @@ class RunSessionController {
     }
   }
 
+  /// Helper used by UI coordinator: returns whether the phase is timed
+  /// (i.e. has a remaining countdown that should trigger end-of-phase cues).
+  bool isTimedPhase(RunSessionPhase p) => switch (p) {
+        RunSessionPhase.warmup ||
+        RunSessionPhase.targetRun ||
+        RunSessionPhase.cooldown =>
+          true,
+        _ => false,
+      };
+
   void _onPhaseComplete() {
     switch (_phase) {
       case RunSessionPhase.setup:
@@ -202,6 +212,20 @@ class RunSessionController {
     if (!_isActivePhase(_phase)) return;
     _earlyStopped = true;
     _transitionTo(RunSessionPhase.earlyStopped, Duration.zero);
+  }
+
+  /// Reset session back to setup. Only allowed from terminal phases (completed,
+  /// earlyStopped) or when already in setup. Does not reset active sessions.
+  void resetSession() {
+    if (_isActivePhase(_phase)) return;
+    _started = false;
+    _paused = false;
+    _earlyStopped = false;
+    _phase = RunSessionPhase.setup;
+    _phaseElapsed = Duration.zero;
+    _phaseRemaining = Duration.zero;
+    _cooldownGuidanceElapsed = Duration.zero;
+    _emit();
   }
 
   void dispose() {
