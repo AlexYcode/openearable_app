@@ -14,6 +14,7 @@ class RunSessionCard extends StatefulWidget {
   final dynamic audioController;
   final CadenceProfileSettings profileSettings;
   final bool debugMode;
+  final VoidCallback? onNewSession;
 
   const RunSessionCard({
     super.key,
@@ -22,6 +23,7 @@ class RunSessionCard extends StatefulWidget {
     this.audioController,
     required this.profileSettings,
     this.debugMode = false,
+    this.onNewSession,
   });
 
   @override
@@ -106,6 +108,12 @@ class _RunSessionCardState extends State<RunSessionCard> {
           }
           break;
         case RunSessionPhase.cooldown:
+          if (widget.controller.config.musicDuringCooldown) {
+            unawaited(audio.play());
+          } else {
+            unawaited(audio.pause());
+          }
+          break;
         case RunSessionPhase.feedback:
         case RunSessionPhase.completed:
         case RunSessionPhase.earlyStopped:
@@ -301,7 +309,13 @@ class _RunSessionCardState extends State<RunSessionCard> {
                 if (snap.phase == RunSessionPhase.completed ||
                     snap.phase == RunSessionPhase.earlyStopped)
                   FilledButton(
-                    onPressed: () => widget.controller.resetSession(),
+                    onPressed: () {
+                      if (widget.onNewSession != null) {
+                        widget.onNewSession!();
+                      } else {
+                        widget.controller.resetSession();
+                      }
+                    },
                     child: const Text('New Session'),
                   ),
                 if (widget.debugMode)
