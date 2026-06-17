@@ -89,6 +89,31 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     });
   }
 
+  RunSessionConfig _productionRunSessionConfig() {
+    return RunSessionConfig(
+      condition: _settings.sessionCondition,
+      warmupDuration: Duration(seconds: _settings.sessionWarmupDurationSeconds),
+      targetRunDuration:
+          Duration(seconds: _settings.sessionTargetRunDurationSeconds),
+      minimumCooldownGuidanceDuration:
+          Duration(seconds: _settings.sessionCooldownGuidanceSeconds),
+      musicDuringWarmup: _settings.sessionMusicDuringWarmup,
+      musicDuringCooldown: _settings.sessionMusicDuringCooldown,
+    );
+  }
+
+  RunSessionConfig _debugRunSessionConfig() {
+    return const RunSessionConfig(
+      condition: StudyCondition.fixedAudio,
+      warmupDuration: Duration(seconds: 10),
+      countdownDuration: Duration(seconds: 5),
+      targetRunDuration: Duration(seconds: 20),
+      minimumCooldownGuidanceDuration: Duration(seconds: 10),
+      musicDuringWarmup: false,
+      musicDuringCooldown: false,
+    );
+  }
+
   void _createRunSessionController(bool debug) {
     // Dispose existing controller/ticker safely
     _runSessionTicker?.cancel();
@@ -98,24 +123,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _sessionCueService?.dispose();
     _sessionCueService = AssetSessionCueService();
 
-    final config = debug
-        ? RunSessionConfig(
-            warmupDuration: const Duration(seconds: 10),
-            countdownDuration: const Duration(seconds: 5),
-            targetRunDuration: const Duration(seconds: 20),
-            minimumCooldownGuidanceDuration: const Duration(seconds: 10),
-          )
-        : RunSessionConfig(
-            warmupDuration:
-                Duration(seconds: _settings.sessionWarmupDurationSeconds),
-            targetRunDuration:
-                Duration(seconds: _settings.sessionTargetRunDurationSeconds),
-            minimumCooldownGuidanceDuration:
-                Duration(seconds: _settings.sessionCooldownGuidanceSeconds),
-            condition: _settings.sessionCondition,
-            musicDuringWarmup: _settings.sessionMusicDuringWarmup,
-            musicDuringCooldown: _settings.sessionMusicDuringCooldown,
-          );
+    final config =
+        debug ? _debugRunSessionConfig() : _productionRunSessionConfig();
 
     _runSessionController = RunSessionController(config: config);
     _runSessionTicker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -371,6 +380,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       _dualHrService = dualHrService;
       _ppgFilter = ppgFilter;
     });
+  }
+
+  void _handleNewSession() {
+    _createRunSessionController(_debugSessionMode);
   }
 
   @override
@@ -1069,6 +1082,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             audioController: _audioController,
             profileSettings: _settings,
             debugMode: _debugSessionMode,
+            onNewSession: _handleNewSession,
           ),
         ],
         if (displayPpgSignalStream != null) ...[

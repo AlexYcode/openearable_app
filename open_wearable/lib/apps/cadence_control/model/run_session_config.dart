@@ -9,10 +9,8 @@ extension StudyConditionLabel on StudyCondition {
   String get label => switch (this) {
         StudyCondition.noAudio => 'No audio',
         StudyCondition.fixedAudio => 'Fixed audio',
-        StudyCondition.adaptiveContinuous =>
-          'Adaptive (continuous) — configured; adaptation starts in Cycle 6',
-        StudyCondition.adaptiveJump =>
-          'Adaptive (jump) — configured; adaptation starts in Cycle 6',
+        StudyCondition.adaptiveContinuous => 'Adaptive continuous',
+        StudyCondition.adaptiveJump => 'Adaptive jump',
       };
 
   String get serialized => name;
