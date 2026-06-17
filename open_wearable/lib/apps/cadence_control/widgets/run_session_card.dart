@@ -46,6 +46,19 @@ class _RunSessionCardState extends State<RunSessionCard> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(covariant RunSessionCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.controller != widget.controller) {
+      _sub.cancel();
+      _lastPhaseEndCuePhase = null;
+      _last = widget.controller.state;
+      _sub = widget.controller.stateStream.listen(_onSnapshot);
+      setState(() {});
+    }
+  }
+
   Future<void> _onSnapshot(RunSessionStateSnapshot snap) async {
     final last = _last;
     _last = snap;
@@ -111,6 +124,19 @@ class _RunSessionCardState extends State<RunSessionCard> {
     return '$minutes:$seconds';
   }
 
+  RunSessionConfig _productionConfigFromSettings() {
+    final s = widget.profileSettings;
+    return RunSessionConfig(
+      condition: s.sessionCondition,
+      warmupDuration: Duration(seconds: s.sessionWarmupDurationSeconds),
+      targetRunDuration: Duration(seconds: s.sessionTargetRunDurationSeconds),
+      minimumCooldownGuidanceDuration:
+          Duration(seconds: s.sessionCooldownGuidanceSeconds),
+      musicDuringWarmup: s.sessionMusicDuringWarmup,
+      musicDuringCooldown: s.sessionMusicDuringCooldown,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final snap = _last ?? widget.controller.state;
@@ -165,6 +191,34 @@ class _RunSessionCardState extends State<RunSessionCard> {
             Text('Participant: $participant'),
             Text('Condition: ${snap.condition.label}'),
             Text('Target zone: ${zone.label} • Center: $centerBpm BPM'),
+            const SizedBox(height: 8),
+            // Session timings summary
+            Builder(
+              builder: (context) {
+                final active = widget.controller.config;
+                final prod = _productionConfigFromSettings();
+                if (widget.debugMode) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Debug timings active',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      Text(
+                        'Debug: Warmup ${_formatDuration(active.warmupDuration)} • Target ${_formatDuration(active.targetRunDuration)} • Cooldown ${_formatDuration(active.minimumCooldownGuidanceDuration)}',
+                      ),
+                      Text(
+                        'Production: Warmup ${_formatDuration(prod.warmupDuration)} • Target ${_formatDuration(prod.targetRunDuration)} • Cooldown ${_formatDuration(prod.minimumCooldownGuidanceDuration)}',
+                      ),
+                    ],
+                  );
+                }
+                return Text(
+                  'Session timings: Warmup ${_formatDuration(prod.warmupDuration)} • Target ${_formatDuration(prod.targetRunDuration)} • Cooldown ${_formatDuration(prod.minimumCooldownGuidanceDuration)}',
+                );
+              },
+            ),
             const SizedBox(height: 8),
             Row(
               children: [

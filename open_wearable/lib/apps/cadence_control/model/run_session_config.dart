@@ -42,10 +42,10 @@ class RunSessionConfig {
 
   const RunSessionConfig({
     this.condition = StudyCondition.fixedAudio,
-    this.warmupDuration = const Duration(minutes: 5),
+    this.warmupDuration = const Duration(minutes: 3),
     this.countdownDuration = const Duration(seconds: 5),
     this.targetRunDuration = const Duration(minutes: 20),
-    this.minimumCooldownGuidanceDuration = const Duration(minutes: 1),
+    this.minimumCooldownGuidanceDuration = const Duration(minutes: 2),
     this.musicDuringWarmup = false,
     bool? musicDuringTarget,
     this.musicDuringCooldown = false,

@@ -84,7 +84,6 @@ class RunSessionController {
 
   bool _isActivePhase(RunSessionPhase p) => switch (p) {
         RunSessionPhase.warmup ||
-        RunSessionPhase.countdown ||
         RunSessionPhase.targetRun ||
         RunSessionPhase.cooldown =>
           true,
@@ -137,9 +136,11 @@ class RunSessionController {
         _transitionTo(RunSessionPhase.warmup, config.warmupDuration);
         break;
       case RunSessionPhase.warmup:
-        _transitionTo(RunSessionPhase.countdown, config.countdownDuration);
+        _transitionTo(RunSessionPhase.targetRun, config.targetRunDuration);
         break;
       case RunSessionPhase.countdown:
+        // Legacy/compatibility: if countdown is present for some reason,
+        // transition into targetRun.
         _transitionTo(RunSessionPhase.targetRun, config.targetRunDuration);
         break;
       case RunSessionPhase.targetRun:
@@ -149,14 +150,12 @@ class RunSessionController {
         );
         break;
       case RunSessionPhase.cooldown:
-        // Do not auto-transition from cooldown -> feedback. When guidance
-        // duration expires, remain in cooldown with zero remaining and
-        // allow manual completion via `completeCooldown()`.
+        // Do not auto-transition from cooldown -> feedback, allow manual completion via `completeCooldown()`.
         _phaseRemaining = Duration.zero;
         _emit();
         break;
       case RunSessionPhase.feedback:
-        _transitionTo(RunSessionPhase.completed, Duration.zero);
+        // Do not auto-complete to completed; wait for explicit `completeSession()` from the user.
         break;
       case RunSessionPhase.completed:
       case RunSessionPhase.earlyStopped:
