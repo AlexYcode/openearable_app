@@ -1,3 +1,5 @@
+import 'run_session_config.dart';
+
 enum AthleteGender {
   female,
   male,
@@ -39,6 +41,9 @@ class CadenceProfileSettings {
   final int sessionWarmupDurationSeconds;
   final int sessionTargetRunDurationSeconds;
   final int sessionCooldownGuidanceSeconds;
+  final StudyCondition sessionCondition;
+  final bool sessionMusicDuringWarmup;
+  final bool sessionMusicDuringCooldown;
 
   const CadenceProfileSettings({
     this.participantId = defaultParticipantId,
@@ -53,6 +58,9 @@ class CadenceProfileSettings {
     this.sessionWarmupDurationSeconds = 180,
     this.sessionTargetRunDurationSeconds = 1200,
     this.sessionCooldownGuidanceSeconds = 120,
+    this.sessionCondition = StudyCondition.fixedAudio,
+    this.sessionMusicDuringWarmup = false,
+    this.sessionMusicDuringCooldown = false,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
@@ -66,7 +74,10 @@ class CadenceProfileSettings {
         manualTempoStepBpm = 3,
         sessionWarmupDurationSeconds = 180,
         sessionTargetRunDurationSeconds = 1200,
-        sessionCooldownGuidanceSeconds = 120;
+        sessionCooldownGuidanceSeconds = 120,
+        sessionCondition = StudyCondition.fixedAudio,
+        sessionMusicDuringWarmup = false,
+        sessionMusicDuringCooldown = false;
 
   static const List<int> allowedWarmupOptionsSeconds = <int>[
     120,
@@ -129,6 +140,9 @@ class CadenceProfileSettings {
     Object? sessionWarmupDurationSeconds = _unset,
     Object? sessionTargetRunDurationSeconds = _unset,
     Object? sessionCooldownGuidanceSeconds = _unset,
+    Object? sessionCondition = _unset,
+    Object? sessionMusicDuringWarmup = _unset,
+    Object? sessionMusicDuringCooldown = _unset,
   }) {
     return CadenceProfileSettings(
       participantId: participantId == _unset
@@ -162,6 +176,15 @@ class CadenceProfileSettings {
       sessionCooldownGuidanceSeconds: sessionCooldownGuidanceSeconds == _unset
           ? this.sessionCooldownGuidanceSeconds
           : sessionCooldownGuidanceSeconds as int,
+      sessionCondition: sessionCondition == _unset
+          ? this.sessionCondition
+          : sessionCondition as StudyCondition,
+      sessionMusicDuringWarmup: sessionMusicDuringWarmup == _unset
+          ? this.sessionMusicDuringWarmup
+          : sessionMusicDuringWarmup as bool,
+      sessionMusicDuringCooldown: sessionMusicDuringCooldown == _unset
+          ? this.sessionMusicDuringCooldown
+          : sessionMusicDuringCooldown as bool,
     );
   }
 

@@ -94,14 +94,16 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _runSessionTicker?.cancel();
     _runSessionController?.dispose();
 
+    // Dispose previous cue service if present.
+    _sessionCueService?.dispose();
     _sessionCueService = AssetSessionCueService();
 
     final config = debug
         ? RunSessionConfig(
-            warmupDuration: const Duration(seconds: 3),
+            warmupDuration: const Duration(seconds: 10),
             countdownDuration: const Duration(seconds: 5),
-            targetRunDuration: const Duration(seconds: 5),
-            minimumCooldownGuidanceDuration: const Duration(seconds: 3),
+            targetRunDuration: const Duration(seconds: 20),
+            minimumCooldownGuidanceDuration: const Duration(seconds: 10),
           )
         : RunSessionConfig(
             warmupDuration:
@@ -110,6 +112,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                 Duration(seconds: _settings.sessionTargetRunDurationSeconds),
             minimumCooldownGuidanceDuration:
                 Duration(seconds: _settings.sessionCooldownGuidanceSeconds),
+            condition: _settings.sessionCondition,
+            musicDuringWarmup: _settings.sessionMusicDuringWarmup,
+            musicDuringCooldown: _settings.sessionMusicDuringCooldown,
           );
 
     _runSessionController = RunSessionController(config: config);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
+import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 
 class CadenceSettingsPage extends StatefulWidget {
@@ -28,6 +29,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late int _selectedWarmupSeconds;
   late int _selectedTargetRunSeconds;
   late int _selectedCooldownSeconds;
+  late StudyCondition _selectedCondition;
+  late bool _musicDuringWarmup;
+  late bool _musicDuringCooldown;
 
   @override
   void initState() {
@@ -58,6 +62,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
         widget.initialSettings.sessionTargetRunDurationSeconds;
     _selectedCooldownSeconds =
         widget.initialSettings.sessionCooldownGuidanceSeconds;
+    _selectedCondition = widget.initialSettings.sessionCondition;
+    _musicDuringWarmup = widget.initialSettings.sessionMusicDuringWarmup;
+    _musicDuringCooldown = widget.initialSettings.sessionMusicDuringCooldown;
   }
 
   @override
@@ -103,6 +110,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionWarmupDurationSeconds: _selectedWarmupSeconds,
       sessionTargetRunDurationSeconds: _selectedTargetRunSeconds,
       sessionCooldownGuidanceSeconds: _selectedCooldownSeconds,
+      sessionCondition: _selectedCondition,
+      sessionMusicDuringWarmup: _musicDuringWarmup,
+      sessionMusicDuringCooldown: _musicDuringCooldown,
     );
   }
 
@@ -138,6 +148,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionWarmupDurationSeconds: _selectedWarmupSeconds,
       sessionTargetRunDurationSeconds: _selectedTargetRunSeconds,
       sessionCooldownGuidanceSeconds: _selectedCooldownSeconds,
+      sessionCondition: _selectedCondition,
+      sessionMusicDuringWarmup: _musicDuringWarmup,
+      sessionMusicDuringCooldown: _musicDuringCooldown,
     );
 
     Navigator.of(context).pop(nextSettings);
@@ -442,12 +455,14 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   decoration:
                       const InputDecoration(labelText: 'Target-run duration'),
                   items: CadenceProfileSettings.allowedTargetRunOptionsSeconds
-                      .map((s) => DropdownMenuItem<int>(
-                            value: s,
-                            child: Text(
-                              '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
-                            ),
-                          ),)
+                      .map(
+                        (s) => DropdownMenuItem<int>(
+                          value: s,
+                          child: Text(
+                            '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
+                          ),
+                        ),
+                      )
                       .toList(growable: false),
                   onChanged: (v) {
                     if (v == null) return;
@@ -457,18 +472,61 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   },
                 ),
                 const SizedBox(height: 8),
+                _sectionCard(
+                  context,
+                  title: 'Session audio',
+                  children: [
+                    DropdownButtonFormField<StudyCondition>(
+                      initialValue: _selectedCondition,
+                      decoration:
+                          const InputDecoration(labelText: 'Study condition'),
+                      items: StudyCondition.values
+                          .map(
+                            (s) => DropdownMenuItem<StudyCondition>(
+                              value: s,
+                              child: Text(s.label),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _selectedCondition = v;
+                        });
+                      },
+                    ),
+                    SwitchListTile.adaptive(
+                      title: const Text('Music during warmup'),
+                      value: _musicDuringWarmup,
+                      onChanged: (v) => setState(() {
+                        _musicDuringWarmup = v;
+                      }),
+                    ),
+                    SwitchListTile.adaptive(
+                      title: const Text('Music during cooldown'),
+                      value: _musicDuringCooldown,
+                      onChanged: (v) => setState(() {
+                        _musicDuringCooldown = v;
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
                   initialValue: _selectedCooldownSeconds,
                   decoration: const InputDecoration(
-                      labelText: 'Cooldown guidance duration',),
+                    labelText: 'Cooldown guidance duration',
+                  ),
                   items: CadenceProfileSettings
                       .allowedCooldownGuidanceOptionsSeconds
-                      .map((s) => DropdownMenuItem<int>(
-                            value: s,
-                            child: Text(
-                              '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
-                            ),
-                          ),)
+                      .map(
+                        (s) => DropdownMenuItem<int>(
+                          value: s,
+                          child: Text(
+                            '${(s ~/ 60).toString()}:${(s % 60).toString().padLeft(2, '0')}',
+                          ),
+                        ),
+                      )
                       .toList(growable: false),
                   onChanged: (v) {
                     if (v == null) return;

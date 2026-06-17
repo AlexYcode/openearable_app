@@ -6,7 +6,7 @@ import 'package:open_wearable/apps/cadence_control/model/session_cue_service.dar
 void main() {
   test('default config durations', () {
     final cfg = const RunSessionConfig();
-    expect(cfg.warmupDuration, const Duration(minutes: 5));
+    expect(cfg.warmupDuration, const Duration(minutes: 3));
     expect(cfg.countdownDuration, const Duration(seconds: 5));
     expect(cfg.targetRunDuration, const Duration(minutes: 20));
   });
@@ -38,73 +38,39 @@ void main() {
     controller.dispose();
   });
 
-  test('warmup ticks to countdown and countdown emits short cues', () async {
+  test('warmup ticks directly to targetRun', () {
     final controller = RunSessionController(
       config: const RunSessionConfig(
         warmupDuration: Duration(seconds: 2),
-        countdownDuration: Duration(seconds: 3),
         targetRunDuration: Duration(seconds: 4),
       ),
     );
-
-    final fakeCue = FakeSessionCueService();
     controller.startSession();
-
-    // tick warmup (2s) -> then countdown (3s)
     controller.tickOneSecond();
     expect(controller.currentPhase, RunSessionPhase.warmup);
     controller.tickOneSecond();
-    // after two ticks warmup should complete into countdown
-    expect(
-      controller.currentPhase,
-      anyOf(RunSessionPhase.countdown, RunSessionPhase.targetRun),
-    );
-
-    // Simulate UI invoking short cue on countdown ticks
-    int lastRem = -1;
-    final sub = controller.stateStream.listen((snap) {
-      if (snap.phase == RunSessionPhase.countdown) {
-        if (snap.remaining.inSeconds != lastRem) {
-          lastRem = snap.remaining.inSeconds;
-          fakeCue.playShortCountdownCue();
-        }
-      }
-    });
-
-    // Advance 3 seconds of countdown
-    controller.tickOneSecond();
-    controller.tickOneSecond();
-    controller.tickOneSecond();
-
-    // fake cue should have been played 3 times during countdown
-    expect(fakeCue.shortPlayed, 3);
-
-    await sub.cancel();
+    // After warmup completes should transition directly to targetRun
+    expect(controller.currentPhase, RunSessionPhase.targetRun);
     controller.dispose();
   });
 
-  test('countdown finishes at targetRun and phase transition emits long cue',
+  test('warmup finishes at targetRun and phase transition emits long cue',
       () async {
     final controller = RunSessionController(
       config: const RunSessionConfig(
         warmupDuration: Duration(seconds: 1),
-        countdownDuration: Duration(seconds: 2),
         targetRunDuration: Duration(seconds: 2),
       ),
     );
     final fakeCue = FakeSessionCueService();
     controller.startSession();
 
-    // warmup 1s
-    controller.tickOneSecond();
-    // countdown 2s
-    controller.tickOneSecond();
+    // warmup 1s -> targetRun
     controller.tickOneSecond();
 
     expect(controller.currentPhase, RunSessionPhase.targetRun);
 
     // simulate UI calling long phase cue on transitions
-    // (we can inspect that fakeCue.longPlayed increments when called)
     fakeCue.playLongPhaseCue();
     expect(fakeCue.longPlayed, 1);
 
@@ -123,8 +89,7 @@ void main() {
       ),
     );
     controller.startSession();
-    controller.tickOneSecond(); // warmup->countdown
-    controller.tickOneSecond(); // countdown->targetRun
+    controller.tickOneSecond(); // warmup complete -> targetRun
     controller.tickOneSecond(); // targetRun 1s
     controller.tickOneSecond(); // targetRun complete -> cooldown starts
     expect(controller.currentPhase, RunSessionPhase.cooldown);
@@ -144,7 +109,7 @@ void main() {
     controller.dispose();
   });
 
-  test('feedback progresses to completed', () {
+  test('feedback requires explicit completion to reach completed', () {
     final controller = RunSessionController(
       config: const RunSessionConfig(
         warmupDuration: Duration(seconds: 1),
@@ -155,7 +120,6 @@ void main() {
     );
 
     controller.startSession(); // warmup
-    controller.tickOneSecond(); // countdown
     controller.tickOneSecond(); // targetRun
     controller.tickOneSecond(); // cooldown
     // guidance not yet complete
@@ -164,6 +128,9 @@ void main() {
     controller.tickOneSecond();
     expect(controller.state.canCompleteCooldown, isTrue);
     controller.completeCooldown();
+    expect(controller.currentPhase, RunSessionPhase.feedback);
+    // feedback should not auto-complete on ticks
+    controller.tickOneSecond();
     expect(controller.currentPhase, RunSessionPhase.feedback);
     controller.completeSession();
     expect(controller.currentPhase, RunSessionPhase.completed);
@@ -220,16 +187,15 @@ void main() {
     expect(controller.earlyStopped, true);
     expect(controller.currentPhase, RunSessionPhase.earlyStopped);
 
-    // new controller for countdown
+    // new controller with no warmup (directly to targetRun)
     final c2 = RunSessionController(
       config: const RunSessionConfig(
         warmupDuration: Duration(seconds: 0),
-        countdownDuration: Duration(seconds: 1),
         targetRunDuration: Duration(seconds: 1),
       ),
     );
     c2.startSession();
-    c2.tickOneSecond(); // warmup -> countdown
+    c2.tickOneSecond(); // directly to targetRun
     c2.confirmEarlyStop();
     expect(c2.earlyStopped, true);
     expect(c2.currentPhase, RunSessionPhase.earlyStopped);
