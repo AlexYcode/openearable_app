@@ -409,23 +409,6 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
             const SizedBox(height: 12),
             _sectionCard(
               context,
-              title: 'Audio manual control',
-              children: [
-                TextFormField(
-                  controller: _manualTempoController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Manual tempo step',
-                    suffixText: 'BPM (1-10)',
-                  ),
-                  validator: CadenceProfileSettings.validateManualTempoStepBpm,
-                  onChanged: (_) => setState(() {}),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _sectionCard(
-              context,
               title: 'Session protocol',
               children: [
                 DropdownButtonFormField<int>(
@@ -534,6 +517,23 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                       _selectedCooldownSeconds = v;
                     });
                   },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Audio manual control',
+              children: [
+                TextFormField(
+                  controller: _manualTempoController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Manual tempo step',
+                    suffixText: 'BPM (1-10)',
+                  ),
+                  validator: CadenceProfileSettings.validateManualTempoStepBpm,
+                  onChanged: (_) => setState(() {}),
                 ),
               ],
             ),
