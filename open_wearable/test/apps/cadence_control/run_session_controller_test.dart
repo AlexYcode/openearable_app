@@ -145,12 +145,63 @@ void main() {
   });
 
   test('feedback progresses to completed', () {
-    final controller = RunSessionController(config: const RunSessionConfig());
-    controller.startSession();
-    controller.openFeedback();
+    final controller = RunSessionController(
+      config: const RunSessionConfig(
+        warmupDuration: Duration(seconds: 1),
+        countdownDuration: Duration(seconds: 1),
+        targetRunDuration: Duration(seconds: 1),
+        minimumCooldownGuidanceDuration: Duration(seconds: 1),
+      ),
+    );
+
+    controller.startSession(); // warmup
+    controller.tickOneSecond(); // countdown
+    controller.tickOneSecond(); // targetRun
+    controller.tickOneSecond(); // cooldown
+    // guidance not yet complete
+    expect(controller.currentPhase, RunSessionPhase.cooldown);
+    // tick guidance enough
+    controller.tickOneSecond();
+    expect(controller.state.canCompleteCooldown, isTrue);
+    controller.completeCooldown();
     expect(controller.currentPhase, RunSessionPhase.feedback);
     controller.completeSession();
     expect(controller.currentPhase, RunSessionPhase.completed);
+    controller.dispose();
+  });
+
+  test('completed and earlyStopped reset to setup', () {
+    final controller = RunSessionController(
+      config: const RunSessionConfig(
+        warmupDuration: Duration(seconds: 1),
+        countdownDuration: Duration(seconds: 1),
+        targetRunDuration: Duration(seconds: 1),
+        minimumCooldownGuidanceDuration: Duration(seconds: 1),
+      ),
+    );
+
+    // Completed -> reset
+    controller.startSession();
+    controller.tickOneSecond();
+    controller.tickOneSecond();
+    controller.tickOneSecond();
+    controller.tickOneSecond();
+    controller.tickOneSecond(); // guidance elapsed
+    controller.completeCooldown();
+    controller.completeSession();
+    expect(controller.currentPhase, RunSessionPhase.completed);
+    controller.resetSession();
+    expect(controller.currentPhase, RunSessionPhase.setup);
+    expect(controller.state.started, isFalse);
+
+    // Early stopped -> reset
+    final c2 = RunSessionController(config: const RunSessionConfig());
+    c2.startSession();
+    c2.confirmEarlyStop();
+    expect(c2.currentPhase, RunSessionPhase.earlyStopped);
+    c2.resetSession();
+    expect(c2.currentPhase, RunSessionPhase.setup);
+    c2.dispose();
     controller.dispose();
   });
 

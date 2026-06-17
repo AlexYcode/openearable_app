@@ -94,7 +94,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _runSessionTicker?.cancel();
     _runSessionController?.dispose();
 
-    _sessionCueService = FakeSessionCueService();
+    _sessionCueService = AssetSessionCueService();
 
     final config = debug
         ? RunSessionConfig(
@@ -103,7 +103,14 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             targetRunDuration: const Duration(seconds: 5),
             minimumCooldownGuidanceDuration: const Duration(seconds: 3),
           )
-        : const RunSessionConfig();
+        : RunSessionConfig(
+            warmupDuration:
+                Duration(seconds: _settings.sessionWarmupDurationSeconds),
+            targetRunDuration:
+                Duration(seconds: _settings.sessionTargetRunDurationSeconds),
+            minimumCooldownGuidanceDuration:
+                Duration(seconds: _settings.sessionCooldownGuidanceSeconds),
+          );
 
     _runSessionController = RunSessionController(config: config);
     _runSessionTicker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -604,6 +611,24 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     });
     // Update controller manual step without reconstructing player.
     _audioController?.updateManualTempoStepBpm(_settings.manualTempoStepBpm);
+    // Recreate run session controller if it's safe (not active).
+    final phase = _runSessionController?.currentPhase;
+    final canRecreate = phase == null ||
+        phase == RunSessionPhase.setup ||
+        phase == RunSessionPhase.completed ||
+        phase == RunSessionPhase.earlyStopped;
+    if (canRecreate) {
+      _createRunSessionController(_debugSessionMode);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Session timings updated.')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Session timing changes apply to the next session.'),
+        ),
+      );
+    }
   }
 
   // Future<void> _playPauseAudio() async {
@@ -1025,7 +1050,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               padding: EdgeInsets.only(bottom: 8.0),
               child: Text(
                 'Debug session timings enabled',
-                style: TextStyle(fontSize: 12, color: Colors.orange,),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.orange,
+                ),
               ),
             ),
           RunSessionCard(
