@@ -990,77 +990,6 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           polarCompanionWearableName: widget.polarCompanionWearable?.name,
         ),
         const SizedBox(height: 12),
-        _CadenceCard(
-          cadenceStream: cadenceReadingStream,
-          hasAccelerometer: widget.accelerometerSensor != null,
-        ),
-        const SizedBox(height: 12),
-        _BundledAudioControlCard(
-          track: _currentAudioTrack,
-          playbackSpeed: _audioPlaybackSpeed,
-          effectiveBpm: _audioEffectiveBpm,
-          playbackState: _audioPlaybackState,
-          onPrevious: _previousAudioTrack,
-          // onPlayPause: _playPauseAudio,
-          onPlay: _playAudio,
-          onPause: _pauseAudio,
-          onStop: _stopAudio,
-          onNext: _nextAudioTrack,
-          onSlower: _slowerAudio,
-          onFaster: _fasterAudio,
-          onSelectBaseBpm: _selectManualBaseBpm,
-        ),
-        const SizedBox(height: 12),
-        if (signalQualityStream != null)
-          StreamBuilder<PpgSignalQuality>(
-            stream: signalQualityStream,
-            initialData: PpgSignalQuality.unavailable,
-            builder: (context, snapshot) {
-              final quality = snapshot.data ?? PpgSignalQuality.unavailable;
-              return _SignalQualityCard(quality: quality);
-            },
-          ),
-        if (signalQualityStream != null) const SizedBox(height: 12),
-        if (heartRateStream != null)
-          StreamBuilder<double?>(
-            stream: heartRateStream,
-            builder: (context, snapshot) {
-              final bpm = snapshot.data;
-              return _MetricCard(
-                title: 'OpenEarable Heart Rate',
-                subtitle: 'Beats Per Minute (BPM)',
-                icon: Icons.favorite_rounded,
-                value:
-                    bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
-                unit: 'BPM',
-              );
-            },
-          ),
-        const SizedBox(height: 12),
-        if (selectedHeartRateStream != null)
-          _DualHrCard(
-            selectedHeartRateStream: selectedHeartRateStream,
-            hasPolarCompanion: widget.polarCompanionWearable != null,
-          ),
-        const SizedBox(height: 12),
-        if (heartRateStream != null)
-          StreamBuilder<double?>(
-            stream: heartRateStream,
-            builder: (context, snapshot) {
-              final bpm = snapshot.data;
-              final zone = bpm != null && bpm.isFinite
-                  ? classifyHeartRateZone(bpm, _settings.effectiveMaxHeartRate)
-                      .label
-                  : '--';
-              return _MetricCard(
-                title: 'Heart-Rate Zone',
-                icon: Icons.flag_rounded,
-                value: zone,
-                unit: '',
-                subtitle: 'Heart-Rate Zone',
-              );
-            },
-          ),
         const SizedBox(height: 12),
         _researchTargetCard(context),
         const SizedBox(height: 12),
@@ -1085,6 +1014,60 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             onNewSession: _handleNewSession,
           ),
         ],
+        _CadenceCard(
+          cadenceStream: cadenceReadingStream,
+          hasAccelerometer: widget.accelerometerSensor != null,
+        ),
+        const SizedBox(height: 12),
+        if (selectedHeartRateStream != null)
+          _DualHrCard(
+            selectedHeartRateStream: selectedHeartRateStream,
+            hasPolarCompanion: widget.polarCompanionWearable != null,
+          ),
+        const SizedBox(height: 12),
+        StreamBuilder<PpgSignalQuality>(
+          stream: signalQualityStream,
+          initialData: PpgSignalQuality.unavailable,
+          builder: (context, snapshot) {
+            final quality = snapshot.data ?? PpgSignalQuality.unavailable;
+            return _SignalQualityCard(quality: quality);
+          },
+        ),
+        const SizedBox(height: 12),
+        if (heartRateStream != null)
+          StreamBuilder<double?>(
+            stream: heartRateStream,
+            builder: (context, snapshot) {
+              final bpm = snapshot.data;
+              final zone = bpm != null && bpm.isFinite
+                  ? classifyHeartRateZone(bpm, _settings.effectiveMaxHeartRate)
+                      .label
+                  : '--';
+              return _MetricCard(
+                title: 'Heart-Rate Zone',
+                icon: Icons.flag_rounded,
+                value: zone,
+                unit: '',
+                subtitle: 'Heart-Rate Zone',
+              );
+            },
+          ),
+        const SizedBox(height: 12),
+        StreamBuilder<double?>(
+          stream: heartRateStream,
+          builder: (context, snapshot) {
+            final bpm = snapshot.data;
+            return _MetricCard(
+              title: 'OpenEarable Heart Rate',
+              subtitle: 'Beats Per Minute (BPM)',
+              icon: Icons.favorite_rounded,
+              value:
+                  bpm != null && bpm.isFinite ? bpm.toStringAsFixed(0) : '--',
+              unit: 'BPM',
+            );
+          },
+        ),
+        const SizedBox(height: 12),
         if (displayPpgSignalStream != null) ...[
           const SizedBox(height: 12),
           _SignalPanelCard(
@@ -1099,6 +1082,22 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           ),
           const SizedBox(height: 12),
         ],
+        _BundledAudioControlCard(
+          track: _currentAudioTrack,
+          playbackSpeed: _audioPlaybackSpeed,
+          effectiveBpm: _audioEffectiveBpm,
+          playbackState: _audioPlaybackState,
+          onPrevious: _previousAudioTrack,
+          // onPlayPause: _playPauseAudio,
+          onPlay: _playAudio,
+          onPause: _pauseAudio,
+          onStop: _stopAudio,
+          onNext: _nextAudioTrack,
+          onSlower: _slowerAudio,
+          onFaster: _fasterAudio,
+          onSelectBaseBpm: _selectManualBaseBpm,
+        ),
+        const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
