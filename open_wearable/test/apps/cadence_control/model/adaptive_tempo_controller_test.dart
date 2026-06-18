@@ -1,0 +1,134 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_controller.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_input.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_decision.dart';
+import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
+
+DateTime now = DateTime.utc(2025, 1, 1, 12, 0, 0);
+
+AdaptiveTempoInput baseInput({
+  StudyCondition condition = StudyCondition.adaptiveContinuous,
+  RunSessionPhase phase = RunSessionPhase.targetRun,
+  double? hr,
+  bool hrValid = true,
+  double measuredCadence = 90,
+  double currentEffectiveBpm = 100,
+  double baseTrackBpm = 100,
+  double warmupCadence = 90,
+}) {
+  return AdaptiveTempoInput(
+    timestamp: now,
+    phase: phase,
+    condition: condition,
+    selectedHeartRateBpm: hr,
+    selectedHeartRateValid: hrValid,
+    measuredCadenceSpm: measuredCadence,
+    cadenceQuality: CadenceQuality.good,
+    targetHrLow: 140,
+    targetHrHigh: 160,
+    targetHrCenter: 150,
+    warmupNaturalCadenceSpm: warmupCadence,
+    currentEffectiveMusicBpm: currentEffectiveBpm,
+    currentBaseTrackBpm: baseTrackBpm,
+  );
+}
+
+void main() {
+  test('noAudio -> holdNoAudio', () {
+    final c = AdaptiveTempoController();
+    final input = baseInput(condition: StudyCondition.noAudio, hr: 130);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.hold);
+    expect(d.reason, AdaptiveTempoReason.holdNoAudio.code);
+  });
+
+  test('fixedAudio -> holdFixedAudio', () {
+    final c = AdaptiveTempoController();
+    final input = baseInput(condition: StudyCondition.fixedAudio, hr: 130);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.hold);
+    expect(d.reason, AdaptiveTempoReason.holdFixedAudio.code);
+  });
+
+  test('invalid HR -> holdInvalidHr', () {
+    final c = AdaptiveTempoController();
+    final input = baseInput(hr: null, hrValid: false);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.hold);
+    expect(d.reason, AdaptiveTempoReason.holdInvalidHr.code);
+  });
+
+  test('inside zone -> holdInsideZone', () {
+    final c = AdaptiveTempoController();
+    final input = baseInput(hr: 150);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.hold);
+    expect(d.reason, AdaptiveTempoReason.holdInsideZone.code);
+  });
+
+  test('below zone -> increase (continuous 1%)', () {
+    final cfg = AdaptiveTempoConfig();
+    final c = AdaptiveTempoController(config: cfg);
+    final input =
+        baseInput(hr: 135, currentEffectiveBpm: 100, baseTrackBpm: 100);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.increase);
+    expect(d.requestedEffectiveBpm, 101);
+  });
+
+  test('above zone -> decrease (continuous 1%)', () {
+    final c = AdaptiveTempoController();
+    final input =
+        baseInput(hr: 165, currentEffectiveBpm: 100, baseTrackBpm: 100);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.decrease);
+    expect(d.requestedEffectiveBpm, 99);
+  });
+
+  test('adaptiveJump uses 6% step', () {
+    final c = AdaptiveTempoController();
+    final input = baseInput(
+      condition: StudyCondition.adaptiveJump,
+      hr: 130,
+      currentEffectiveBpm: 100,
+      baseTrackBpm: 100,
+    );
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.increase);
+    expect(d.requestedEffectiveBpm, closeTo(106, 0.0001));
+  });
+
+  test('pidExperimental returns pidNotImplemented', () {
+    final cfg =
+        AdaptiveTempoConfig(method: AdaptiveControlMethod.pidExperimental);
+    final c = AdaptiveTempoController(config: cfg);
+    final input = baseInput(hr: 130);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.hold);
+    expect(d.reason, AdaptiveTempoReason.pidNotImplemented.code);
+  });
+
+  test('dynamicOptimizerExperimental returns optimizerNotImplemented', () {
+    final cfg = AdaptiveTempoConfig(
+      method: AdaptiveControlMethod.dynamicOptimizerExperimental,
+    );
+    final c = AdaptiveTempoController(config: cfg);
+    final input = baseInput(hr: 130);
+    final d = c.decide(input);
+    expect(d.action, AdaptiveTempoAction.hold);
+    expect(d.reason, AdaptiveTempoReason.optimizerNotImplemented.code);
+  });
+
+  test('reset clears history and gates', () {
+    final c = AdaptiveTempoController();
+    final input = baseInput(hr: 135);
+    final d1 = c.decide(input);
+    expect(c.lastDecision, isNotNull);
+    c.reset();
+    expect(c.lastDecision, isNull);
+    final d2 = c.decide(baseInput(hr: 135));
+    expect(d2, isNotNull);
+  });
+}
