@@ -1,4 +1,5 @@
 import 'run_session_config.dart';
+import 'adaptive_tempo_config.dart';
 
 enum AthleteGender {
   female,
@@ -38,6 +39,15 @@ class CadenceProfileSettings {
   final String runningExperienceCategory;
   final int? manualTargetHeartRateBpm;
   final int manualTempoStepBpm;
+  final AdaptiveControlMethod adaptiveControlMethod;
+  final int hrSmoothingWindowSeconds;
+  final double outsideZoneMarginBpm;
+  final double continuousStepPercent;
+  final double jumpStepPercent;
+  final int settlingGateSeconds;
+  final double comfortClampPercent;
+  final bool showAdaptiveDebug;
+  final bool sessionAdaptDuringCooldown;
   final int sessionWarmupDurationSeconds;
   final int sessionTargetRunDurationSeconds;
   final int sessionCooldownGuidanceSeconds;
@@ -61,6 +71,15 @@ class CadenceProfileSettings {
     this.sessionCondition = StudyCondition.fixedAudio,
     this.sessionMusicDuringWarmup = false,
     this.sessionMusicDuringCooldown = false,
+    this.adaptiveControlMethod = AdaptiveControlMethod.conservativeGated,
+    this.hrSmoothingWindowSeconds = 25,
+    this.outsideZoneMarginBpm = 5,
+    this.continuousStepPercent = 0.01,
+    this.jumpStepPercent = 0.06,
+    this.settlingGateSeconds = 30,
+    this.comfortClampPercent = 0.075,
+    this.showAdaptiveDebug = false,
+    this.sessionAdaptDuringCooldown = false,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
@@ -77,7 +96,16 @@ class CadenceProfileSettings {
         sessionCooldownGuidanceSeconds = 120,
         sessionCondition = StudyCondition.fixedAudio,
         sessionMusicDuringWarmup = false,
-        sessionMusicDuringCooldown = false;
+        sessionMusicDuringCooldown = false,
+        adaptiveControlMethod = AdaptiveControlMethod.conservativeGated,
+        hrSmoothingWindowSeconds = 25,
+        outsideZoneMarginBpm = 5,
+        continuousStepPercent = 0.01,
+        jumpStepPercent = 0.06,
+        settlingGateSeconds = 30,
+        comfortClampPercent = 0.075,
+        showAdaptiveDebug = false,
+        sessionAdaptDuringCooldown = false;
 
   static const List<int> allowedWarmupOptionsSeconds = <int>[
     120,
@@ -143,6 +171,15 @@ class CadenceProfileSettings {
     Object? sessionCondition = _unset,
     Object? sessionMusicDuringWarmup = _unset,
     Object? sessionMusicDuringCooldown = _unset,
+    Object? adaptiveControlMethod = _unset,
+    Object? hrSmoothingWindowSeconds = _unset,
+    Object? outsideZoneMarginBpm = _unset,
+    Object? continuousStepPercent = _unset,
+    Object? jumpStepPercent = _unset,
+    Object? settlingGateSeconds = _unset,
+    Object? comfortClampPercent = _unset,
+    Object? showAdaptiveDebug = _unset,
+    Object? sessionAdaptDuringCooldown = _unset,
   }) {
     return CadenceProfileSettings(
       participantId: participantId == _unset
@@ -185,6 +222,33 @@ class CadenceProfileSettings {
       sessionMusicDuringCooldown: sessionMusicDuringCooldown == _unset
           ? this.sessionMusicDuringCooldown
           : sessionMusicDuringCooldown as bool,
+      adaptiveControlMethod: adaptiveControlMethod == _unset
+          ? this.adaptiveControlMethod
+          : adaptiveControlMethod as AdaptiveControlMethod,
+      hrSmoothingWindowSeconds: hrSmoothingWindowSeconds == _unset
+          ? this.hrSmoothingWindowSeconds
+          : hrSmoothingWindowSeconds as int,
+      outsideZoneMarginBpm: outsideZoneMarginBpm == _unset
+          ? this.outsideZoneMarginBpm
+          : outsideZoneMarginBpm as double,
+      continuousStepPercent: continuousStepPercent == _unset
+          ? this.continuousStepPercent
+          : continuousStepPercent as double,
+      jumpStepPercent: jumpStepPercent == _unset
+          ? this.jumpStepPercent
+          : jumpStepPercent as double,
+      settlingGateSeconds: settlingGateSeconds == _unset
+          ? this.settlingGateSeconds
+          : settlingGateSeconds as int,
+      comfortClampPercent: comfortClampPercent == _unset
+          ? this.comfortClampPercent
+          : comfortClampPercent as double,
+      showAdaptiveDebug: showAdaptiveDebug == _unset
+          ? this.showAdaptiveDebug
+          : showAdaptiveDebug as bool,
+      sessionAdaptDuringCooldown: sessionAdaptDuringCooldown == _unset
+          ? this.sessionAdaptDuringCooldown
+          : sessionAdaptDuringCooldown as bool,
     );
   }
 

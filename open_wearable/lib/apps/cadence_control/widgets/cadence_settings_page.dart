@@ -3,6 +3,7 @@ import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_config.dart';
 
 class CadenceSettingsPage extends StatefulWidget {
   final CadenceProfileSettings initialSettings;
@@ -32,6 +33,16 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late StudyCondition _selectedCondition;
   late bool _musicDuringWarmup;
   late bool _musicDuringCooldown;
+  // adaptive controller UI fields
+  late AdaptiveControlMethod _adaptiveMethod;
+  late TextEditingController _hrSmoothingWindowController;
+  late TextEditingController _outsideZoneMarginController;
+  late TextEditingController _continuousStepPercentController;
+  late TextEditingController _jumpStepPercentController;
+  late TextEditingController _settlingGateController;
+  late TextEditingController _comfortClampController;
+  late bool _showAdaptiveDebug;
+  late bool _adaptDuringCooldown;
 
   @override
   void initState() {
@@ -65,6 +76,21 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _selectedCondition = widget.initialSettings.sessionCondition;
     _musicDuringWarmup = widget.initialSettings.sessionMusicDuringWarmup;
     _musicDuringCooldown = widget.initialSettings.sessionMusicDuringCooldown;
+    _adaptiveMethod = widget.initialSettings.adaptiveControlMethod;
+    _hrSmoothingWindowController = TextEditingController(
+        text: widget.initialSettings.hrSmoothingWindowSeconds.toString(),);
+    _outsideZoneMarginController = TextEditingController(
+        text: widget.initialSettings.outsideZoneMarginBpm.toString(),);
+    _continuousStepPercentController = TextEditingController(
+        text: widget.initialSettings.continuousStepPercent.toString(),);
+    _jumpStepPercentController = TextEditingController(
+        text: widget.initialSettings.jumpStepPercent.toString(),);
+    _settlingGateController = TextEditingController(
+        text: widget.initialSettings.settlingGateSeconds.toString(),);
+    _comfortClampController = TextEditingController(
+        text: widget.initialSettings.comfortClampPercent.toString(),);
+    _showAdaptiveDebug = widget.initialSettings.showAdaptiveDebug;
+    _adaptDuringCooldown = widget.initialSettings.sessionAdaptDuringCooldown;
   }
 
   @override
@@ -75,6 +101,12 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _weeklyRunningKmController.dispose();
     _manualTargetHeartRateController.dispose();
     _manualTempoController.dispose();
+    _hrSmoothingWindowController.dispose();
+    _outsideZoneMarginController.dispose();
+    _continuousStepPercentController.dispose();
+    _jumpStepPercentController.dispose();
+    _settlingGateController.dispose();
+    _comfortClampController.dispose();
     super.dispose();
   }
 
@@ -113,6 +145,24 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionCondition: _selectedCondition,
       sessionMusicDuringWarmup: _musicDuringWarmup,
       sessionMusicDuringCooldown: _musicDuringCooldown,
+      adaptiveControlMethod: _adaptiveMethod,
+      hrSmoothingWindowSeconds:
+          int.tryParse(_hrSmoothingWindowController.text) ??
+              widget.initialSettings.hrSmoothingWindowSeconds,
+      outsideZoneMarginBpm:
+          double.tryParse(_outsideZoneMarginController.text) ??
+              widget.initialSettings.outsideZoneMarginBpm,
+      continuousStepPercent:
+          double.tryParse(_continuousStepPercentController.text) ??
+              widget.initialSettings.continuousStepPercent,
+      jumpStepPercent: double.tryParse(_jumpStepPercentController.text) ??
+          widget.initialSettings.jumpStepPercent,
+      settlingGateSeconds: int.tryParse(_settlingGateController.text) ??
+          widget.initialSettings.settlingGateSeconds,
+      comfortClampPercent: double.tryParse(_comfortClampController.text) ??
+          widget.initialSettings.comfortClampPercent,
+      showAdaptiveDebug: _showAdaptiveDebug,
+      sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
   }
 
@@ -151,6 +201,24 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionCondition: _selectedCondition,
       sessionMusicDuringWarmup: _musicDuringWarmup,
       sessionMusicDuringCooldown: _musicDuringCooldown,
+      adaptiveControlMethod: _adaptiveMethod,
+      hrSmoothingWindowSeconds:
+          int.tryParse(_hrSmoothingWindowController.text) ??
+              widget.initialSettings.hrSmoothingWindowSeconds,
+      outsideZoneMarginBpm:
+          double.tryParse(_outsideZoneMarginController.text) ??
+              widget.initialSettings.outsideZoneMarginBpm,
+      continuousStepPercent:
+          double.tryParse(_continuousStepPercentController.text) ??
+              widget.initialSettings.continuousStepPercent,
+      jumpStepPercent: double.tryParse(_jumpStepPercentController.text) ??
+          widget.initialSettings.jumpStepPercent,
+      settlingGateSeconds: int.tryParse(_settlingGateController.text) ??
+          widget.initialSettings.settlingGateSeconds,
+      comfortClampPercent: double.tryParse(_comfortClampController.text) ??
+          widget.initialSettings.comfortClampPercent,
+      showAdaptiveDebug: _showAdaptiveDebug,
+      sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
 
     Navigator.of(context).pop(nextSettings);
@@ -535,6 +603,121 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   validator: CadenceProfileSettings.validateManualTempoStepBpm,
                   onChanged: (_) => setState(() {}),
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Adaptive controller (Cycle 6)',
+              children: [
+                DropdownButtonFormField<AdaptiveControlMethod>(
+                  initialValue: _adaptiveMethod,
+                  decoration:
+                      const InputDecoration(labelText: 'Adaptive method'),
+                  items: AdaptiveControlMethod.values.map((m) {
+                    final label = switch (m) {
+                      AdaptiveControlMethod.conservativeGated =>
+                        'Conservative gated',
+                      AdaptiveControlMethod.pidExperimental =>
+                        'PID (experimental)',
+                      AdaptiveControlMethod.dynamicOptimizerExperimental =>
+                        'Optimizer (experimental)',
+                    };
+                    return DropdownMenuItem<AdaptiveControlMethod>(
+                      value: m,
+                      child: Text(label),
+                    );
+                  }).toList(growable: false),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _adaptiveMethod = v;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _hrSmoothingWindowController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'HR smoothing window (seconds)',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _outsideZoneMarginController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Outside-zone margin (BPM)',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _continuousStepPercentController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Continuous step percent (fraction)',
+                    helperText: 'e.g. 0.01 for 1% steps',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _jumpStepPercentController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Jump step percent (fraction)',
+                    helperText: 'e.g. 0.06 for 6% jumps',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _settlingGateController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Settling gate (seconds)',),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _comfortClampController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'Comfort clamp percent (fraction)',),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile.adaptive(
+                  title: const Text('Show debug controller decision'),
+                  value: _showAdaptiveDebug,
+                  onChanged: (v) => setState(() {
+                    _showAdaptiveDebug = v;
+                  }),
+                ),
+                SwitchListTile.adaptive(
+                  title: const Text('Allow adapt during cooldown'),
+                  value: _adaptDuringCooldown,
+                  onChanged: (v) => setState(() {
+                    _adaptDuringCooldown = v;
+                  }),
+                ),
+                if (_adaptiveMethod != AdaptiveControlMethod.conservativeGated)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8.0),
+                    child: Text(
+                      'Experimental strategy scaffolded; conservative controller remains active unless explicitly enabled in test mode.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: Colors.orange),
+                    ),
+                  ),
               ],
             ),
           ],

@@ -27,6 +27,10 @@ import 'run_session_card.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/session_cue_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_controller.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_input.dart';
+import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_decision.dart';
 
 class CadenceControlPage extends StatefulWidget {
   final Wearable wearable;
@@ -69,6 +73,16 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   double _audioPlaybackSpeed = 1.0;
   int _audioEffectiveBpm = 0;
   AudioPlaybackState _audioPlaybackState = AudioPlaybackState.idle;
+  // adaptive controller state
+  AdaptiveTempoController? _adaptiveController;
+  AdaptiveTempoDecision? _lastAdaptiveDecision;
+  StreamSubscription<SelectedHeartRateReading?>? _selectedHrSubscription;
+  StreamSubscription<CadenceReading?>? _cadenceSubscription;
+  StreamSubscription<RunSessionStateSnapshot>? _runSessionStateSub;
+  double? _latestSelectedHrBpm;
+  bool _latestSelectedHrValid = false;
+  double? _latestMeasuredCadenceSpm;
+  CadenceQuality? _latestCadenceQuality;
   // Run session components (Cycle 5B)
   RunSessionController? _runSessionController;
   SessionCueService? _sessionCueService;
@@ -130,6 +144,109 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _runSessionTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       _runSessionController?.tickOneSecond();
     });
+    // create adaptive controller from settings
+    _adaptiveController?.reset();
+    _adaptiveController =
+        AdaptiveTempoController(config: _buildAdaptiveConfigFromSettings());
+    // subscribe to selected HR and cadence updates
+    unawaited(_selectedHrSubscription?.cancel());
+    unawaited(_cadenceSubscription?.cancel());
+    _selectedHrSubscription = _selectedHeartRateStream?.listen((reading) {
+      _latestSelectedHrBpm = reading?.beatsPerMinute;
+      _latestSelectedHrValid = reading?.isControllerEligible ?? false;
+    });
+    _cadenceSubscription = _cadenceReadingStream?.listen((cr) {
+      _latestMeasuredCadenceSpm = cr?.stepsPerMinute;
+      _latestCadenceQuality = cr?.quality;
+    });
+    // subscribe to run session state to drive controller decisions
+    unawaited(_runSessionStateSub?.cancel());
+    _runSessionStateSub =
+        _runSessionController?.stateStream.listen(_onRunSessionSnapshot);
+    if (mounted) setState(() {});
+  }
+
+  AdaptiveTempoConfig _buildAdaptiveConfigFromSettings() {
+    final s = _settings;
+    return AdaptiveTempoConfig(
+      method: s.adaptiveControlMethod,
+      hrSmoothingWindow: Duration(seconds: s.hrSmoothingWindowSeconds),
+      hrTrendWindow: Duration(seconds: s.hrSmoothingWindowSeconds),
+      outsideZoneMarginBpm: s.outsideZoneMarginBpm,
+      enableHrTrendAssist: true,
+      continuousStepPercentOfBaseBpm: s.continuousStepPercent,
+      continuousEvaluationInterval: const Duration(seconds: 10),
+      jumpStepPercentOfBaseBpm: s.jumpStepPercent,
+      jumpEvaluationInterval: const Duration(seconds: 60),
+      settlingGate: Duration(seconds: s.settlingGateSeconds),
+      nonResponseWindow: const Duration(seconds: 60),
+      maxIneffectiveIncreases: 2,
+      comfortClampPercentFromWarmupCadence: s.comfortClampPercent,
+      maxComfortClampPercent: s.comfortClampPercent,
+      minEffectiveMusicBpm: 90,
+      maxEffectiveMusicBpm: 200,
+      beatMapping: BeatMapping.oneBeatPerStep,
+      manualOverrideAllowed: false,
+      adaptDuringCooldown: s.sessionAdaptDuringCooldown,
+    );
+  }
+
+  void _onRunSessionSnapshot(RunSessionStateSnapshot snap) async {
+    // Only evaluate during targetRun (or cooldown if enabled)
+    final isTarget = snap.phase == RunSessionPhase.targetRun ||
+        (snap.phase == RunSessionPhase.cooldown &&
+            _settings.sessionAdaptDuringCooldown);
+    if (!isTarget) {
+      return;
+    }
+
+    // Only adaptive conditions
+    if (snap.condition != StudyCondition.adaptiveContinuous &&
+        snap.condition != StudyCondition.adaptiveJump) {
+      return;
+    }
+
+    final audio = _audioController;
+    if (audio == null) return;
+
+    final zone = defaultTargetHeartRateZone;
+    final effMax = _settings.effectiveMaxHeartRate;
+    final center = zone.targetCenterBpm(effMax);
+    final low = zone.lowerBpmBound(effMax) - _settings.outsideZoneMarginBpm;
+    final high = (zone.upperBpmBound(effMax) ??
+            (_settings.effectiveMaxHeartRate.toDouble())) +
+        _settings.outsideZoneMarginBpm;
+
+    final input = AdaptiveTempoInput(
+      timestamp: DateTime.now().toUtc(),
+      phase: snap.phase,
+      condition: snap.condition,
+      selectedHeartRateBpm: _latestSelectedHrBpm,
+      selectedHeartRateValid: _latestSelectedHrValid,
+      measuredCadenceSpm: _latestMeasuredCadenceSpm,
+      cadenceQuality: _latestCadenceQuality ?? CadenceQuality.unavailable,
+      targetHrLow: low,
+      targetHrHigh: high,
+      targetHrCenter: center,
+      warmupNaturalCadenceSpm: 90.0,
+      currentEffectiveMusicBpm: _audioEffectiveBpm.toDouble(),
+      currentBaseTrackBpm: _currentAudioTrack?.baseBpm.toDouble() ??
+          _audioEffectiveBpm.toDouble(),
+    );
+
+    _adaptiveController ??=
+        AdaptiveTempoController(config: _buildAdaptiveConfigFromSettings());
+    final decision = _adaptiveController!.decide(input);
+    _lastAdaptiveDecision = decision;
+
+    // apply decision if required
+    if ((decision.action == AdaptiveTempoAction.increase ||
+            decision.action == AdaptiveTempoAction.decrease) &&
+        decision.clampedEffectiveBpm != _audioEffectiveBpm &&
+        snap.phase == RunSessionPhase.targetRun) {
+      await audio.selectTrackForTargetBpm(decision.clampedEffectiveBpm.round());
+    }
+
     if (mounted) setState(() {});
   }
 
@@ -403,6 +520,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _ppgFilter?.dispose();
     _runSessionTicker?.cancel();
     _runSessionController?.dispose();
+    unawaited(_selectedHrSubscription?.cancel());
+    unawaited(_cadenceSubscription?.cancel());
+    unawaited(_runSessionStateSub?.cancel());
+    _adaptiveController = null;
     unawaited(_sessionCueService?.dispose());
     super.dispose();
   }
@@ -1013,6 +1134,35 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             debugMode: _debugSessionMode,
             onNewSession: _handleNewSession,
           ),
+          if (_settings.showAdaptiveDebug && _lastAdaptiveDecision != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Controller: ${_lastAdaptiveDecision!.action.name}'),
+                    const SizedBox(height: 4),
+                    Text('Reason: ${_lastAdaptiveDecision!.reason}'),
+                    const SizedBox(height: 4),
+                    Text(
+                        'Smoothed HR: ${_lastAdaptiveDecision!.smoothedHr?.toStringAsFixed(1) ?? '--'}',),
+                    const SizedBox(height: 4),
+                    Text(
+                        'HR error: ${_lastAdaptiveDecision!.hrErrorFromCenter?.toStringAsFixed(1) ?? '--'}',),
+                    const SizedBox(height: 4),
+                    Text(
+                        'Trend: ${_lastAdaptiveDecision!.hrTrendBpmPerMinute?.toStringAsFixed(2) ?? '--'} bpm/min',),
+                    const SizedBox(height: 4),
+                    Text(
+                        'Requested BPM: ${_lastAdaptiveDecision!.requestedEffectiveBpm.toStringAsFixed(1)}',),
+                    const SizedBox(height: 4),
+                    Text(
+                        'Clamped BPM: ${_lastAdaptiveDecision!.clampedEffectiveBpm.toStringAsFixed(1)}',),
+                  ],
+                ),
+              ),
+            ),
         ],
         _CadenceCard(
           cadenceStream: cadenceReadingStream,

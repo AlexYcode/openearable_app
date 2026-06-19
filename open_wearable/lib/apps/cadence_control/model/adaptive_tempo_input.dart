@@ -1,11 +1,5 @@
 import 'run_session_config.dart';
-
-enum CadenceQuality {
-  unknown,
-  poor,
-  usable,
-  good,
-}
+import 'cadence_quality.dart';
 
 class AdaptiveTempoInput {
   final DateTime timestamp;
@@ -35,7 +29,7 @@ class AdaptiveTempoInput {
     this.selectedHeartRateBpm,
     this.selectedHeartRateValid = false,
     this.measuredCadenceSpm,
-    this.cadenceQuality = CadenceQuality.unknown,
+    this.cadenceQuality = CadenceQuality.unavailable,
     required this.targetHrLow,
     required this.targetHrHigh,
     required this.targetHrCenter,
