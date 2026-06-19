@@ -5,6 +5,7 @@ import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_controll
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_input.dart';
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_decision.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_quality.dart';
 
 DateTime now = DateTime.utc(2025, 1, 1, 12, 0, 0);
 

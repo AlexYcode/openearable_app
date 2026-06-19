@@ -172,7 +172,7 @@ class AdaptiveTempoController {
         );
       } else {
         // trend is moving outward: request corrective action based on error sign
-        if (hrErrorFromCenter! > 0) {
+        if (hrErrorFromCenter > 0) {
           forcedTrendAction = true;
           forcedTrendActionType = AdaptiveTempoAction.increase;
           forcedTrendReason = AdaptiveTempoReason.increaseTrendOutward;
@@ -236,10 +236,12 @@ class AdaptiveTempoController {
         : (config.continuousStepPercentOfBaseBpm * base);
 
     double requested = input.currentEffectiveMusicBpm;
-    if (action == AdaptiveTempoAction.increase)
+    if (action == AdaptiveTempoAction.increase) {
       requested = input.currentEffectiveMusicBpm + step;
-    if (action == AdaptiveTempoAction.decrease)
+    }
+    if (action == AdaptiveTempoAction.decrease) {
       requested = input.currentEffectiveMusicBpm - step;
+    }
 
     // comfort clamp
     final naturalMusicBpm = switch (config.beatMapping) {
