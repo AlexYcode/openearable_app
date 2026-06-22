@@ -40,7 +40,45 @@ class SelectedHeartRateReading {
     this.openEarableReading,
     this.polarReading,
     this.hrDifferenceBpm,
-  });
+  }) : assert(source == HrSource.none ? reading == null : reading != null,
+        'If source == none then reading must be null; otherwise reading must be non-null',
+      );
+
+  /// Convenience constructors for selected sources. These assert the invariant
+  /// that `source == none` implies `reading == null` and vice-versa.
+  factory SelectedHeartRateReading.fromPolar({
+    required HeartRateReading reading,
+    required String reason,
+    HeartRateReading? openEarableReading,
+  }) {
+    return SelectedHeartRateReading(
+      source: HrSource.polar,
+      reading: reading,
+      reason: reason,
+      openEarableReading: openEarableReading,
+      polarReading: reading,
+      hrDifferenceBpm: openEarableReading == null
+          ? null
+          : reading.beatsPerMinute! - openEarableReading.beatsPerMinute!,
+    );
+  }
+
+  factory SelectedHeartRateReading.fromOpenEarable({
+    required HeartRateReading reading,
+    required String reason,
+    HeartRateReading? polarReading,
+  }) {
+    return SelectedHeartRateReading(
+      source: HrSource.openEarable,
+      reading: reading,
+      reason: reason,
+      openEarableReading: reading,
+      polarReading: polarReading,
+      hrDifferenceBpm: polarReading == null
+          ? null
+          : polarReading.beatsPerMinute! - reading.beatsPerMinute!,
+    );
+  }
 
   /// Create a reading with no valid HR source.
   const SelectedHeartRateReading.holdNoValidHr({
@@ -60,5 +98,5 @@ class SelectedHeartRateReading {
   @override
   String toString() =>
       'SelectedHeartRateReading(source: $source, bpm: ${beatsPerMinute?.toStringAsFixed(1) ?? 'null'}, '
-      'reason: $reason)';
+      'reason: $reason,)';
 }

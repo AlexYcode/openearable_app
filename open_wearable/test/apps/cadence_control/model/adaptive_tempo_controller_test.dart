@@ -126,6 +126,7 @@ void main() {
     final c = AdaptiveTempoController();
     final input = baseInput(hr: 135);
     final d1 = c.decide(input);
+    expect(d1, isNotNull);
     expect(c.lastDecision, isNotNull);
     c.reset();
     expect(c.lastDecision, isNull);

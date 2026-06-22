@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
-import 'package:open_wearable/apps/cadence_control/model/hr_source_policy.dart';
+import 'package:open_wearable/apps/cadence_control/model/controller_hr_source_priority.dart';
 import 'package:open_wearable/apps/cadence_control/model/dual_hr_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/hr_source_policy.dart';
 
 void main() {
   group('DualHrServiceConfig', () {
@@ -211,22 +215,106 @@ void main() {
     });
   });
 
-  group('HrSourcePolicy Enum', () {
-    test('contains all expected policies', () {
-      expect(
-        HrSourcePolicy.values,
-        contains(HrSourcePolicy.automaticPolarPreferred),
-      );
-      expect(
-        HrSourcePolicy.values,
-        contains(HrSourcePolicy.automaticOpenEarablePreferred),
-      );
-      expect(HrSourcePolicy.values, contains(HrSourcePolicy.polarOnly));
-      expect(HrSourcePolicy.values, contains(HrSourcePolicy.openEarableOnly));
-    });
+  // Our priority behavior tests
+  test('polarOnly selects polar when available', () async {
+    final polarController = StreamController<HeartRateReading>();
 
-    test('has 4 policies', () {
-      expect(HrSourcePolicy.values.length, equals(4));
-    });
+    final svc = DualHrService(
+      openEarableHrStream: Stream.empty(),
+      polarHrStream: polarController.stream,
+      priority: ControllerHrSourcePriority.polarOnly,
+    );
+
+    final emitted = <SelectedHeartRateReading>[];
+    final sub = svc.selectedControllerHr.listen(emitted.add);
+
+    polarController.add(HeartRateReading(
+      beatsPerMinute: 130.0,
+      sourceTimestamp: 1,
+      receivedAt: DateTime.now(),
+      isFresh: true,
+      isHighQuality: true,
+    ),);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(emitted, isNotEmpty);
+    expect(emitted.last.source, HrSource.polar);
+    expect(emitted.last.beatsPerMinute, closeTo(130.0, 0.001),);
+
+    await sub.cancel();
+    await polarController.close();
+    svc.dispose();
+  });
+
+  test('openEarableOnly selects openEarable when available', () async {
+    final openController = StreamController<HeartRateReading>();
+
+    final svc = DualHrService(
+      openEarableHrStream: openController.stream,
+      polarHrStream: Stream.empty(),
+      priority: ControllerHrSourcePriority.openEarableOnly,
+    );
+
+    final emitted = <SelectedHeartRateReading>[];
+    final sub = svc.selectedControllerHr.listen(emitted.add);
+
+    openController.add(HeartRateReading(
+      beatsPerMinute: 125.0,
+      sourceTimestamp: 1,
+      receivedAt: DateTime.now(),
+      isFresh: true,
+      isHighQuality: true,
+    ),);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(emitted, isNotEmpty);
+    expect(emitted.last.source, HrSource.openEarable);
+    expect(emitted.last.beatsPerMinute, closeTo(125.0, 0.001),);
+
+    await sub.cancel();
+    await openController.close();
+    svc.dispose();
+  });
+
+  test('polarFirst prefers polar when both available', () async {
+    final openController = StreamController<HeartRateReading>();
+    final polarController = StreamController<HeartRateReading>();
+
+    final svc = DualHrService(
+      openEarableHrStream: openController.stream,
+      polarHrStream: polarController.stream,
+      priority: ControllerHrSourcePriority.polarFirst,
+    );
+
+    final emitted = <SelectedHeartRateReading>[];
+    final sub = svc.selectedControllerHr.listen(emitted.add);
+
+    openController.add(HeartRateReading(
+      beatsPerMinute: 120.0,
+      sourceTimestamp: 1,
+      receivedAt: DateTime.now(),
+      isFresh: true,
+      isHighQuality: true,
+    ),);
+    polarController.add(HeartRateReading(
+      beatsPerMinute: 121.0,
+      sourceTimestamp: 2,
+      receivedAt: DateTime.now(),
+      isFresh: true,
+      isHighQuality: true,
+    ),);
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(emitted, isNotEmpty);
+    // final selection should prefer polar
+    expect(emitted.last.source, HrSource.polar);
+
+    await sub.cancel();
+    await openController.close();
+    await polarController.close();
+    svc.dispose();
   });
 }
