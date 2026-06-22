@@ -1,5 +1,6 @@
 import 'run_session_config.dart';
 import 'adaptive_tempo_config.dart';
+import 'controller_hr_source_priority.dart';
 
 enum AthleteGender {
   female,
@@ -48,6 +49,7 @@ class CadenceProfileSettings {
   final double comfortClampPercent;
   final bool showAdaptiveDebug;
   final bool sessionAdaptDuringCooldown;
+  final ControllerHrSourcePriority controllerHrSourcePriority;
   final int sessionWarmupDurationSeconds;
   final int sessionTargetRunDurationSeconds;
   final int sessionCooldownGuidanceSeconds;
@@ -80,6 +82,7 @@ class CadenceProfileSettings {
     this.comfortClampPercent = 0.075,
     this.showAdaptiveDebug = false,
     this.sessionAdaptDuringCooldown = false,
+    this.controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
@@ -105,7 +108,8 @@ class CadenceProfileSettings {
         settlingGateSeconds = 30,
         comfortClampPercent = 0.075,
         showAdaptiveDebug = false,
-        sessionAdaptDuringCooldown = false;
+        sessionAdaptDuringCooldown = false,
+        controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst;
 
   static const List<int> allowedWarmupOptionsSeconds = <int>[
     120,
@@ -180,6 +184,7 @@ class CadenceProfileSettings {
     Object? comfortClampPercent = _unset,
     Object? showAdaptiveDebug = _unset,
     Object? sessionAdaptDuringCooldown = _unset,
+    Object? controllerHrSourcePriority = _unset,
   }) {
     return CadenceProfileSettings(
       participantId: participantId == _unset
@@ -249,6 +254,9 @@ class CadenceProfileSettings {
       sessionAdaptDuringCooldown: sessionAdaptDuringCooldown == _unset
           ? this.sessionAdaptDuringCooldown
           : sessionAdaptDuringCooldown as bool,
+        controllerHrSourcePriority: controllerHrSourcePriority == _unset
+          ? this.controllerHrSourcePriority
+          : controllerHrSourcePriority as ControllerHrSourcePriority,
     );
   }
 

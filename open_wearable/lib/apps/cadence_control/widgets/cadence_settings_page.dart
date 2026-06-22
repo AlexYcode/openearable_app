@@ -4,6 +4,7 @@ import 'package:open_wearable/apps/cadence_control/model/cadence_profile_setting
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/controller_hr_source_priority.dart';
 
 class CadenceSettingsPage extends StatefulWidget {
   final CadenceProfileSettings initialSettings;
@@ -43,6 +44,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late TextEditingController _comfortClampController;
   late bool _showAdaptiveDebug;
   late bool _adaptDuringCooldown;
+  late ControllerHrSourcePriority _controllerPriority;
 
   @override
   void initState() {
@@ -78,19 +80,26 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _musicDuringCooldown = widget.initialSettings.sessionMusicDuringCooldown;
     _adaptiveMethod = widget.initialSettings.adaptiveControlMethod;
     _hrSmoothingWindowController = TextEditingController(
-        text: widget.initialSettings.hrSmoothingWindowSeconds.toString(),);
+      text: widget.initialSettings.hrSmoothingWindowSeconds.toString(),
+    );
     _outsideZoneMarginController = TextEditingController(
-        text: widget.initialSettings.outsideZoneMarginBpm.toString(),);
+      text: widget.initialSettings.outsideZoneMarginBpm.toString(),
+    );
     _continuousStepPercentController = TextEditingController(
-        text: widget.initialSettings.continuousStepPercent.toString(),);
+      text: widget.initialSettings.continuousStepPercent.toString(),
+    );
     _jumpStepPercentController = TextEditingController(
-        text: widget.initialSettings.jumpStepPercent.toString(),);
+      text: widget.initialSettings.jumpStepPercent.toString(),
+    );
     _settlingGateController = TextEditingController(
-        text: widget.initialSettings.settlingGateSeconds.toString(),);
+      text: widget.initialSettings.settlingGateSeconds.toString(),
+    );
     _comfortClampController = TextEditingController(
-        text: widget.initialSettings.comfortClampPercent.toString(),);
+      text: widget.initialSettings.comfortClampPercent.toString(),
+    );
     _showAdaptiveDebug = widget.initialSettings.showAdaptiveDebug;
     _adaptDuringCooldown = widget.initialSettings.sessionAdaptDuringCooldown;
+    _controllerPriority = widget.initialSettings.controllerHrSourcePriority;
   }
 
   @override
@@ -161,6 +170,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
           widget.initialSettings.settlingGateSeconds,
       comfortClampPercent: double.tryParse(_comfortClampController.text) ??
           widget.initialSettings.comfortClampPercent,
+      controllerHrSourcePriority: _controllerPriority,
       showAdaptiveDebug: _showAdaptiveDebug,
       sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
@@ -217,6 +227,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
           widget.initialSettings.settlingGateSeconds,
       comfortClampPercent: double.tryParse(_comfortClampController.text) ??
           widget.initialSettings.comfortClampPercent,
+      controllerHrSourcePriority: _controllerPriority,
       showAdaptiveDebug: _showAdaptiveDebug,
       sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
@@ -636,6 +647,23 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   },
                 ),
                 const SizedBox(height: 8),
+                DropdownButtonFormField<ControllerHrSourcePriority>(
+                  initialValue: _controllerPriority,
+                  decoration: const InputDecoration(
+                    labelText: 'Controller HR source priority',
+                  ),
+                  items: ControllerHrSourcePriority.values.map((p) {
+                    return DropdownMenuItem<ControllerHrSourcePriority>(
+                      value: p,
+                      child: Text(p.shortLabel),
+                    );
+                  }).toList(growable: false),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() => _controllerPriority = v);
+                  },
+                ),
+                const SizedBox(height: 8),
                 TextFormField(
                   controller: _hrSmoothingWindowController,
                   keyboardType: TextInputType.number,
@@ -680,7 +708,8 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   controller: _settlingGateController,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                      labelText: 'Settling gate (seconds)',),
+                    labelText: 'Settling gate (seconds)',
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 8),
@@ -689,7 +718,8 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                      labelText: 'Comfort clamp percent (fraction)',),
+                    labelText: 'Comfort clamp percent (fraction)',
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 8),

@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/model/hr_source_policy.dart';
 import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/controller_hr_source_priority.dart';
 
 /// Manages dual HR streams and applies source selection logic with fallback.
 class DualHrService {
   final DualHrServiceConfig config;
+  final ControllerHrSourcePriority priority;
 
   // External streams
   final Stream<HeartRateReading> _openEarableHrStream;
@@ -31,9 +33,11 @@ class DualHrService {
     required Stream<HeartRateReading> openEarableHrStream,
     required Stream<HeartRateReading> polarHrStream,
     DualHrServiceConfig? config,
+    ControllerHrSourcePriority? priority,
   })  : _openEarableHrStream = openEarableHrStream,
         _polarHrStream = polarHrStream,
-        config = config ?? const DualHrServiceConfig() {
+        config = config ?? const DualHrServiceConfig(),
+        priority = priority ?? ControllerHrSourcePriority.polarFirst {
     _selectedHrController = StreamController<SelectedHeartRateReading>();
     _initializeListeners();
   }
@@ -76,19 +80,20 @@ class DualHrService {
     final openEarableEligible = _isOpenEarableEligible();
     final polarEligible = _isPolarEligible();
 
-    // Apply source policy
-    switch (config.policy) {
-      case HrSourcePolicy.polarOnly:
+    // Apply configured priority semantics
+    switch (priority) {
+      case ControllerHrSourcePriority.polarOnly:
         return _selectPolarOrHold(openEarableEligible, polarEligible, now);
 
-      case HrSourcePolicy.openEarableOnly:
+      case ControllerHrSourcePriority.openEarableOnly:
         return _selectOpenEarableOrHold(
           openEarableEligible,
           polarEligible,
           now,
         );
 
-      case HrSourcePolicy.automaticPolarPreferred:
+      case ControllerHrSourcePriority.polarFirst:
+      case ControllerHrSourcePriority.bestAvailable:
         if (polarEligible) {
           return _switchIfValid(HrSource.polar, now);
         } else if (openEarableEligible) {
@@ -97,7 +102,7 @@ class DualHrService {
           return _holdNoValidHr(openEarableEligible, polarEligible);
         }
 
-      case HrSourcePolicy.automaticOpenEarablePreferred:
+      case ControllerHrSourcePriority.openEarableFirst:
         if (openEarableEligible) {
           return _switchIfValid(HrSource.openEarable, now);
         } else if (polarEligible) {
@@ -155,7 +160,24 @@ class DualHrService {
       return _createSelected(newSource, 'Continuing current source');
     }
 
+    // If we don't currently have a source, allow immediate switch to first valid source.
+    if (_currentSource == HrSource.none) {
+      _currentSource = newSource;
+      _lastSourceSwitchTimeMs = nowMs;
+      _consecutiveValidReadingsOnCurrentSource = 1;
+      return _createSelected(newSource, 'Switched to $newSource (initial)');
+    }
+
     // If switching, check dwell time and consecutive readings
+    // Allow polar to preempt when configured as polar-first preference.
+    if (priority == ControllerHrSourcePriority.polarFirst &&
+        newSource == HrSource.polar) {
+      _currentSource = newSource;
+      _lastSourceSwitchTimeMs = nowMs;
+      _consecutiveValidReadingsOnCurrentSource = 1;
+      return _createSelected(newSource, 'Switched to $newSource (polar-first)');
+    }
+
     if (timeSinceLastSwitch < config.minSourceDwellTimeMs) {
       final reason =
           'Staying on ${_currentSource.name} due to minimum dwell time';
@@ -203,20 +225,26 @@ class DualHrService {
     HrSource source,
     String reason,
   ) {
-    final reading = source == HrSource.openEarable
-        ? _lastOpenEarableReading
-        : _lastPolarReading;
-
-    final hrDiff = _calculateHrDifference();
-
-    return SelectedHeartRateReading(
-      source: source,
-      reading: reading,
-      reason: reason,
-      openEarableReading: _lastOpenEarableReading,
-      polarReading: _lastPolarReading,
-      hrDifferenceBpm: hrDiff,
-    );
+    switch (source) {
+      case HrSource.polar:
+        return SelectedHeartRateReading.fromPolar(
+          reading: _lastPolarReading!,
+          reason: reason,
+          openEarableReading: _lastOpenEarableReading,
+        );
+      case HrSource.openEarable:
+        return SelectedHeartRateReading.fromOpenEarable(
+          reading: _lastOpenEarableReading!,
+          reason: reason,
+          polarReading: _lastPolarReading,
+        );
+      case HrSource.none:
+        return SelectedHeartRateReading.holdNoValidHr(
+          reason: reason,
+          openEarableReading: _lastOpenEarableReading,
+          polarReading: _lastPolarReading,
+        );
+    }
   }
 
   SelectedHeartRateReading _holdNoValidHr(
@@ -235,15 +263,7 @@ class DualHrService {
     );
   }
 
-  double? _calculateHrDifference() {
-    if (_lastPolarReading?.beatsPerMinute == null ||
-        _lastOpenEarableReading?.beatsPerMinute == null) {
-      return null;
-    }
-
-    return _lastPolarReading!.beatsPerMinute! -
-        _lastOpenEarableReading!.beatsPerMinute!;
-  }
+  // HR difference calculation no longer needed here; factories compute it.
 
   void dispose() {
     _openEarableSubscription?.cancel();
