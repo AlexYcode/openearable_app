@@ -215,6 +215,85 @@ void main() {
     });
   });
 
+  group('Null-side reading robustness', () {
+    test('fromPolar tolerates OpenEarable unavailable reading', () {
+      final now = DateTime.now();
+      final polar = HeartRateReading(
+        beatsPerMinute: 100.0,
+        sourceTimestamp: 1,
+        receivedAt: now,
+        isFresh: true,
+        isHighQuality: true,
+      );
+      final openUnavailable = HeartRateReading.unavailable(
+        sourceTimestamp: 2,
+        receivedAt: now,
+      );
+
+      final sel = SelectedHeartRateReading.fromPolar(
+        reading: polar,
+        reason: 'test',
+        openEarableReading: openUnavailable,
+      );
+
+      expect(sel.source, HrSource.polar);
+      expect(sel.hasSelectedBpm, isTrue);
+      expect(sel.hrDifferenceBpm, isNull);
+    });
+
+    test('fromPolar returns hold when polar BPM unavailable', () {
+      final now = DateTime.now();
+      final polarUnavailable = HeartRateReading.unavailable(
+        sourceTimestamp: 1,
+        receivedAt: now,
+      );
+      final sel = SelectedHeartRateReading.fromPolar(
+        reading: polarUnavailable,
+        reason: 'test',
+      );
+      expect(sel.source, HrSource.none);
+      expect(sel.isControllerEligible, isFalse);
+    });
+
+    test('DualHrService polarFirst tolerates OpenEarable unavailable',
+        () async {
+      final openController = StreamController<HeartRateReading>();
+      final polarController = StreamController<HeartRateReading>();
+
+      final svc = DualHrService(
+        openEarableHrStream: openController.stream,
+        polarHrStream: polarController.stream,
+        priority: ControllerHrSourcePriority.polarFirst,
+      );
+
+      final emitted = <SelectedHeartRateReading>[];
+      final sub = svc.selectedControllerHr.listen(emitted.add);
+
+      openController.add(HeartRateReading.unavailable(
+        sourceTimestamp: 1,
+        receivedAt: DateTime.now(),
+      ),);
+
+      polarController.add(HeartRateReading(
+        beatsPerMinute: 110.0,
+        sourceTimestamp: 2,
+        receivedAt: DateTime.now(),
+        isFresh: true,
+        isHighQuality: true,
+      ),);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(emitted, isNotEmpty);
+      expect(emitted.last.source, HrSource.polar);
+
+      await sub.cancel();
+      await openController.close();
+      await polarController.close();
+      svc.dispose();
+    });
+  });
+
   // Our priority behavior tests
   test('polarOnly selects polar when available', () async {
     final polarController = StreamController<HeartRateReading>();
@@ -228,19 +307,24 @@ void main() {
     final emitted = <SelectedHeartRateReading>[];
     final sub = svc.selectedControllerHr.listen(emitted.add);
 
-    polarController.add(HeartRateReading(
-      beatsPerMinute: 130.0,
-      sourceTimestamp: 1,
-      receivedAt: DateTime.now(),
-      isFresh: true,
-      isHighQuality: true,
-    ),);
+    polarController.add(
+      HeartRateReading(
+        beatsPerMinute: 130.0,
+        sourceTimestamp: 1,
+        receivedAt: DateTime.now(),
+        isFresh: true,
+        isHighQuality: true,
+      ),
+    );
 
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     expect(emitted, isNotEmpty);
     expect(emitted.last.source, HrSource.polar);
-    expect(emitted.last.beatsPerMinute, closeTo(130.0, 0.001),);
+    expect(
+      emitted.last.beatsPerMinute,
+      closeTo(130.0, 0.001),
+    );
 
     await sub.cancel();
     await polarController.close();
@@ -259,19 +343,24 @@ void main() {
     final emitted = <SelectedHeartRateReading>[];
     final sub = svc.selectedControllerHr.listen(emitted.add);
 
-    openController.add(HeartRateReading(
-      beatsPerMinute: 125.0,
-      sourceTimestamp: 1,
-      receivedAt: DateTime.now(),
-      isFresh: true,
-      isHighQuality: true,
-    ),);
+    openController.add(
+      HeartRateReading(
+        beatsPerMinute: 125.0,
+        sourceTimestamp: 1,
+        receivedAt: DateTime.now(),
+        isFresh: true,
+        isHighQuality: true,
+      ),
+    );
 
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     expect(emitted, isNotEmpty);
     expect(emitted.last.source, HrSource.openEarable);
-    expect(emitted.last.beatsPerMinute, closeTo(125.0, 0.001),);
+    expect(
+      emitted.last.beatsPerMinute,
+      closeTo(125.0, 0.001),
+    );
 
     await sub.cancel();
     await openController.close();
@@ -291,20 +380,24 @@ void main() {
     final emitted = <SelectedHeartRateReading>[];
     final sub = svc.selectedControllerHr.listen(emitted.add);
 
-    openController.add(HeartRateReading(
-      beatsPerMinute: 120.0,
-      sourceTimestamp: 1,
-      receivedAt: DateTime.now(),
-      isFresh: true,
-      isHighQuality: true,
-    ),);
-    polarController.add(HeartRateReading(
-      beatsPerMinute: 121.0,
-      sourceTimestamp: 2,
-      receivedAt: DateTime.now(),
-      isFresh: true,
-      isHighQuality: true,
-    ),);
+    openController.add(
+      HeartRateReading(
+        beatsPerMinute: 120.0,
+        sourceTimestamp: 1,
+        receivedAt: DateTime.now(),
+        isFresh: true,
+        isHighQuality: true,
+      ),
+    );
+    polarController.add(
+      HeartRateReading(
+        beatsPerMinute: 121.0,
+        sourceTimestamp: 2,
+        receivedAt: DateTime.now(),
+        isFresh: true,
+        isHighQuality: true,
+      ),
+    );
 
     await Future<void>.delayed(const Duration(milliseconds: 100));
 

@@ -304,7 +304,22 @@ class AdaptiveTempoController {
     bool heldByNonResponseGate = false,
     bool heldByInvalidHr = false,
   }) {
-    _lastEvaluation = input.timestamp;
+    // Only update last evaluation timestamp for 'real' evaluations that
+    // should consume the evaluation interval. Do not update for
+    // transient holds such as holdEvaluationInterval, holdNotTargetPhase,
+    // holdNoAudio, holdFixedAudio, holdInvalidHr, or experimental reasons.
+    const realReasons = {
+      AdaptiveTempoReason.holdInsideZone,
+      AdaptiveTempoReason.increaseBelowZone,
+      AdaptiveTempoReason.decreaseAboveZone,
+      AdaptiveTempoReason.holdClampNoChange,
+      AdaptiveTempoReason.holdNonResponse,
+      AdaptiveTempoReason.increaseTrendOutward,
+      AdaptiveTempoReason.decreaseTrendOutward,
+    };
+    if (realReasons.contains(reason)) {
+      _lastEvaluation = input.timestamp;
+    }
     final dec = AdaptiveTempoDecision(
       action: AdaptiveTempoAction.hold,
       requestedEffectiveBpm: input.currentEffectiveMusicBpm,

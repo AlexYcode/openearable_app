@@ -40,9 +40,10 @@ class SelectedHeartRateReading {
     this.openEarableReading,
     this.polarReading,
     this.hrDifferenceBpm,
-  }) : assert(source == HrSource.none ? reading == null : reading != null,
-        'If source == none then reading must be null; otherwise reading must be non-null',
-      );
+  }) : assert(
+          source == HrSource.none ? reading == null : reading != null,
+          'If source == none then reading must be null; otherwise reading must be non-null',
+        );
 
   /// Convenience constructors for selected sources. These assert the invariant
   /// that `source == none` implies `reading == null` and vice-versa.
@@ -51,15 +52,25 @@ class SelectedHeartRateReading {
     required String reason,
     HeartRateReading? openEarableReading,
   }) {
+    final bpm = reading.beatsPerMinute;
+    if (bpm == null || !bpm.isFinite) {
+      return SelectedHeartRateReading.holdNoValidHr(
+        reason: 'Polar selected but BPM unavailable: $reason',
+        openEarableReading: openEarableReading,
+        polarReading: reading,
+      );
+    }
+
     return SelectedHeartRateReading(
       source: HrSource.polar,
       reading: reading,
       reason: reason,
       openEarableReading: openEarableReading,
       polarReading: reading,
-      hrDifferenceBpm: openEarableReading == null
-          ? null
-          : reading.beatsPerMinute! - openEarableReading.beatsPerMinute!,
+      hrDifferenceBpm: _safeHrDifference(
+        polar: reading,
+        openEarable: openEarableReading,
+      ),
     );
   }
 
@@ -68,16 +79,37 @@ class SelectedHeartRateReading {
     required String reason,
     HeartRateReading? polarReading,
   }) {
+    final bpm = reading.beatsPerMinute;
+    if (bpm == null || !bpm.isFinite) {
+      return SelectedHeartRateReading.holdNoValidHr(
+        reason: 'OpenEarable selected but BPM unavailable: $reason',
+        openEarableReading: reading,
+        polarReading: polarReading,
+      );
+    }
+
     return SelectedHeartRateReading(
       source: HrSource.openEarable,
       reading: reading,
       reason: reason,
       openEarableReading: reading,
       polarReading: polarReading,
-      hrDifferenceBpm: polarReading == null
-          ? null
-          : polarReading.beatsPerMinute! - reading.beatsPerMinute!,
+      hrDifferenceBpm: _safeHrDifference(
+        polar: polarReading,
+        openEarable: reading,
+      ),
     );
+  }
+
+  static double? _safeHrDifference({
+    required HeartRateReading? polar,
+    required HeartRateReading? openEarable,
+  }) {
+    final polarBpm = polar?.beatsPerMinute;
+    final openBpm = openEarable?.beatsPerMinute;
+    if (polarBpm == null || openBpm == null) return null;
+    if (!polarBpm.isFinite || !openBpm.isFinite) return null;
+    return polarBpm - openBpm;
   }
 
   /// Create a reading with no valid HR source.
@@ -90,7 +122,12 @@ class SelectedHeartRateReading {
         hrDifferenceBpm = null;
 
   /// True if a valid HR is available for control.
-  bool get isControllerEligible => source != HrSource.none && reading != null;
+  bool get hasSelectedBpm {
+    final bpm = reading?.beatsPerMinute;
+    return bpm != null && bpm.isFinite;
+  }
+
+  bool get isControllerEligible => source != HrSource.none && hasSelectedBpm;
 
   /// Convenience: get BPM if available.
   double? get beatsPerMinute => reading?.beatsPerMinute;

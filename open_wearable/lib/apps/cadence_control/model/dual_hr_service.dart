@@ -148,6 +148,17 @@ class DualHrService {
     return true;
   }
 
+  bool _isSourceEligible(HrSource source) {
+    switch (source) {
+      case HrSource.polar:
+        return _isPolarEligible();
+      case HrSource.openEarable:
+        return _isOpenEarableEligible();
+      case HrSource.none:
+        return false;
+    }
+  }
+
   SelectedHeartRateReading _switchIfValid(
     HrSource newSource,
     int nowMs,
@@ -166,6 +177,17 @@ class DualHrService {
       _lastSourceSwitchTimeMs = nowMs;
       _consecutiveValidReadingsOnCurrentSource = 1;
       return _createSelected(newSource, 'Switched to $newSource (initial)');
+    }
+
+    // If the current source became invalid, allow immediate switch to the new source.
+    if (!_isSourceEligible(_currentSource)) {
+      _currentSource = newSource;
+      _lastSourceSwitchTimeMs = nowMs;
+      _consecutiveValidReadingsOnCurrentSource = 1;
+      return _createSelected(
+        newSource,
+        'Switched to $newSource because previous source became invalid',
+      );
     }
 
     // If switching, check dwell time and consecutive readings
@@ -227,14 +249,22 @@ class DualHrService {
   ) {
     switch (source) {
       case HrSource.polar:
+        final reading = _lastPolarReading;
+        if (reading == null || reading.beatsPerMinute == null) {
+          return _holdNoValidHr(_isOpenEarableEligible(), false);
+        }
         return SelectedHeartRateReading.fromPolar(
-          reading: _lastPolarReading!,
+          reading: reading,
           reason: reason,
           openEarableReading: _lastOpenEarableReading,
         );
       case HrSource.openEarable:
+        final reading = _lastOpenEarableReading;
+        if (reading == null || reading.beatsPerMinute == null) {
+          return _holdNoValidHr(false, _isPolarEligible());
+        }
         return SelectedHeartRateReading.fromOpenEarable(
-          reading: _lastOpenEarableReading!,
+          reading: reading,
           reason: reason,
           polarReading: _lastPolarReading,
         );
