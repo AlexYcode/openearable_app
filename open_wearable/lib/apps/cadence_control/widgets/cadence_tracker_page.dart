@@ -83,6 +83,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   bool _latestSelectedHrValid = false;
   double? _latestMeasuredCadenceSpm;
   CadenceQuality? _latestCadenceQuality;
+  // Reduce selected-HR spam by only logging when something meaningful changes.
+  String? _lastSelectedHrDebugLine;
+  RunSessionPhase? _lastAdaptivePhase;
   // Run session components (Cycle 5B)
   RunSessionController? _runSessionController;
   SessionCueService? _sessionCueService;
@@ -155,14 +158,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       // stream provides a non-null SelectedHeartRateReading
       _latestSelectedHrBpm = reading.beatsPerMinute;
       _latestSelectedHrValid = reading.isControllerEligible;
-      // Log detailed selected HR info for debugging
-      debugPrint('[cadence selected hr] '
-          'source=${reading.source.name}; '
-          'bpm=${reading.beatsPerMinute?.toStringAsFixed(1) ?? 'null'}; '
-          'eligible=${reading.isControllerEligible}; '
-          'reason=${reading.reason}; '
-          'open=${reading.openEarableReading?.beatsPerMinute?.toStringAsFixed(1) ?? 'null'}; '
-          'polar=${reading.polarReading?.beatsPerMinute?.toStringAsFixed(1) ?? 'null'}');
+      final line =
+          '[cadence selected hr] source=${reading.source.name}; bpm=${reading.beatsPerMinute?.toStringAsFixed(1) ?? 'null'}; eligible=${reading.isControllerEligible}; reason=${reading.reason}; open=${reading.openEarableReading?.beatsPerMinute?.toStringAsFixed(1) ?? 'null'}; polar=${reading.polarReading?.beatsPerMinute?.toStringAsFixed(1) ?? 'null'}';
+      if (line != _lastSelectedHrDebugLine) {
+        debugPrint(line);
+        _lastSelectedHrDebugLine = line;
+      }
     });
     _cadenceSubscription = _cadenceReadingStream?.listen((cr) {
       // stream provides a non-null CadenceReading
@@ -202,13 +203,20 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 
   void _onRunSessionSnapshot(RunSessionStateSnapshot snap) async {
+    // Reset adaptive controller when entering targetRun for the first time.
+    if (_lastAdaptivePhase != snap.phase &&
+        snap.phase == RunSessionPhase.targetRun) {
+      _adaptiveController?.reset();
+    }
+    _lastAdaptivePhase = snap.phase;
     // Only evaluate during targetRun (or cooldown if enabled)
     final isTarget = snap.phase == RunSessionPhase.targetRun ||
         (snap.phase == RunSessionPhase.cooldown &&
             _settings.sessionAdaptDuringCooldown);
     if (!isTarget) {
       debugPrint(
-          '[cadence adaptive] skipped phase=${snap.phase.name}; reason=notTargetPhase',);
+        '[cadence adaptive] skipped phase=${snap.phase.name}; reason=notTargetPhase',
+      );
       return;
     }
 
@@ -216,7 +224,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     if (snap.condition != StudyCondition.adaptiveContinuous &&
         snap.condition != StudyCondition.adaptiveJump) {
       debugPrint(
-          '[cadence adaptive] skipped condition=${snap.condition.name}; reason=notAdaptiveCondition',);
+        '[cadence adaptive] skipped condition=${snap.condition.name}; reason=notAdaptiveCondition',
+      );
       return;
     }
 
@@ -1190,16 +1199,20 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                        'Controller: ${_lastAdaptiveDecision?.action.name ?? 'waiting'}',),
+                      'Controller: ${_lastAdaptiveDecision?.action.name ?? 'waiting'}',
+                    ),
                     const SizedBox(height: 4),
                     Text(
-                        'Reason: ${_lastAdaptiveDecision?.reason ?? 'no decision yet'}',),
+                      'Reason: ${_lastAdaptiveDecision?.reason ?? 'no decision yet'}',
+                    ),
                     const SizedBox(height: 4),
                     Text(
-                      'Phase: ${_runSessionController?.currentPhase.name ?? 'unknown'}',),
+                      'Phase: ${_runSessionController?.currentPhase.name ?? 'unknown'}',
+                    ),
                     const SizedBox(height: 4),
                     Text(
-                      'Condition: ${_runSessionController?.studyCondition.name ?? 'unknown'}',),
+                      'Condition: ${_runSessionController?.studyCondition.name ?? 'unknown'}',
+                    ),
                     const SizedBox(height: 4),
                     // Text(
                     //     'Smoothed HR: ${_lastAdaptiveDecision!.smoothedHr?.toStringAsFixed(1) ?? '--'}',),
@@ -1214,20 +1227,24 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                     //     'Requested BPM: ${_lastAdaptiveDecision!.requestedEffectiveBpm.toStringAsFixed(1)}',),
                     // const SizedBox(height: 4),
                     Text(
-                        'Selected HR: ${_latestSelectedHrBpm?.toStringAsFixed(1) ?? '--'}',),
+                      'Selected HR: ${_latestSelectedHrBpm?.toStringAsFixed(1) ?? '--'}',
+                    ),
                     const SizedBox(height: 4),
                     Text('HR valid: $_latestSelectedHrValid'),
                     const SizedBox(height: 4),
                     Text(
-                        'Cadence: ${_latestMeasuredCadenceSpm?.toStringAsFixed(1) ?? '--'}',),
+                      'Cadence: ${_latestMeasuredCadenceSpm?.toStringAsFixed(1) ?? '--'}',
+                    ),
                     const SizedBox(height: 4),
                     Text(
-                        'Cadence quality: ${_latestCadenceQuality?.name ?? '--'}',),
+                      'Cadence quality: ${_latestCadenceQuality?.name ?? '--'}',
+                    ),
                     const SizedBox(height: 4),
                     Text('Current effective BPM: $_audioEffectiveBpm'),
                     const SizedBox(height: 4),
                     Text(
-                        'Current base BPM: ${_currentAudioTrack?.baseBpm ?? '--'}',),
+                      'Current base BPM: ${_currentAudioTrack?.baseBpm ?? '--'}',
+                    ),
                   ],
                 ),
               ),
