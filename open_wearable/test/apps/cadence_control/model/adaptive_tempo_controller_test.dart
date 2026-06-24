@@ -133,4 +133,136 @@ void main() {
     final d2 = c.decide(baseInput(hr: 135));
     expect(d2, isNotNull);
   });
+
+  test('no cadence still allows HR-based increase and skips non-response', () {
+    final cfg = AdaptiveTempoConfig(
+      continuousEvaluationInterval: Duration.zero,
+      nonResponseWindow: Duration.zero,
+      maxIneffectiveIncreases: 1,
+      settlingGate: Duration.zero,
+    );
+    final c = AdaptiveTempoController(config: cfg);
+
+    final input1 = AdaptiveTempoInput(
+      timestamp: now,
+      phase: RunSessionPhase.targetRun,
+      condition: StudyCondition.adaptiveContinuous,
+      selectedHeartRateBpm: 135,
+      selectedHeartRateValid: true,
+      measuredCadenceSpm: null,
+      cadenceQuality: CadenceQuality.unavailable,
+      targetHrLow: 140,
+      targetHrHigh: 160,
+      targetHrCenter: 150,
+      warmupNaturalCadenceSpm: 90,
+      currentEffectiveMusicBpm: 100,
+      currentBaseTrackBpm: 100,
+    );
+
+    final d1 = c.decide(input1);
+    expect(d1.action, AdaptiveTempoAction.increase);
+
+    final input2 = AdaptiveTempoInput(
+      timestamp: now.add(const Duration(seconds: 1)),
+      phase: RunSessionPhase.targetRun,
+      condition: StudyCondition.adaptiveContinuous,
+      selectedHeartRateBpm: 135,
+      selectedHeartRateValid: true,
+      measuredCadenceSpm: null,
+      cadenceQuality: CadenceQuality.unavailable,
+      targetHrLow: 140,
+      targetHrHigh: 160,
+      targetHrCenter: 150,
+      warmupNaturalCadenceSpm: 90,
+      currentEffectiveMusicBpm: 101,
+      currentBaseTrackBpm: 100,
+    );
+
+    final d2 = c.decide(input2);
+    // Should not be held by non-response because cadence was unavailable
+    expect(d2.reason, isNot(AdaptiveTempoReason.holdNonResponse.code));
+  });
+
+  test('poor cadence does not trigger non-response gate', () {
+    final cfg = AdaptiveTempoConfig(
+      continuousEvaluationInterval: Duration.zero,
+      nonResponseWindow: Duration.zero,
+      maxIneffectiveIncreases: 1,
+      settlingGate: Duration.zero,
+    );
+    final c = AdaptiveTempoController(config: cfg);
+
+    final input1 = AdaptiveTempoInput(
+      timestamp: now,
+      phase: RunSessionPhase.targetRun,
+      condition: StudyCondition.adaptiveContinuous,
+      selectedHeartRateBpm: 135,
+      selectedHeartRateValid: true,
+      measuredCadenceSpm: 80,
+      cadenceQuality: CadenceQuality.poor,
+      targetHrLow: 140,
+      targetHrHigh: 160,
+      targetHrCenter: 150,
+      warmupNaturalCadenceSpm: 80,
+      currentEffectiveMusicBpm: 100,
+      currentBaseTrackBpm: 100,
+    );
+
+    final d1 = c.decide(input1);
+    expect(d1.action, AdaptiveTempoAction.increase);
+
+    final input2 = AdaptiveTempoInput(
+      timestamp: now.add(const Duration(seconds: 1)),
+      phase: RunSessionPhase.targetRun,
+      condition: StudyCondition.adaptiveContinuous,
+      selectedHeartRateBpm: 135,
+      selectedHeartRateValid: true,
+      measuredCadenceSpm: 81,
+      cadenceQuality: CadenceQuality.poor,
+      targetHrLow: 140,
+      targetHrHigh: 160,
+      targetHrCenter: 150,
+      warmupNaturalCadenceSpm: 81,
+      currentEffectiveMusicBpm: 101,
+      currentBaseTrackBpm: 100,
+    );
+
+    final d2 = c.decide(input2);
+    expect(d2.reason, isNot(AdaptiveTempoReason.holdNonResponse.code));
+  });
+
+  test('impossible comfort clamp falls back to hard bounds', () {
+    final cfg = AdaptiveTempoConfig(
+      continuousEvaluationInterval: Duration.zero,
+      settlingGate: Duration.zero,
+      nonResponseWindow: Duration.zero,
+      maxIneffectiveIncreases: 10,
+      comfortClampPercentFromWarmupCadence: 0.1,
+      maxComfortClampPercent: 0.1,
+      minEffectiveMusicBpm: 90,
+      maxEffectiveMusicBpm: 100,
+    );
+    final c = AdaptiveTempoController(config: cfg);
+
+    final input = AdaptiveTempoInput(
+      timestamp: now,
+      phase: RunSessionPhase.targetRun,
+      condition: StudyCondition.adaptiveContinuous,
+      selectedHeartRateBpm: 135,
+      selectedHeartRateValid: true,
+      measuredCadenceSpm: null,
+      cadenceQuality: CadenceQuality.unavailable,
+      targetHrLow: 140,
+      targetHrHigh: 160,
+      targetHrCenter: 150,
+      warmupNaturalCadenceSpm: 1000.0,
+      currentEffectiveMusicBpm: 100,
+      currentBaseTrackBpm: 100,
+    );
+
+    final d = c.decide(input);
+    // comfort bounds are inconsistent with hard limits, so clamped BPM must
+    // fall back within hard limits (90..100)
+    expect(d.clampedEffectiveBpm >= 90 && d.clampedEffectiveBpm <= 100, isTrue);
+  });
 }
