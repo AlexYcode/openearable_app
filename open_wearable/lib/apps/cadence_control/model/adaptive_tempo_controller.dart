@@ -4,6 +4,7 @@ import 'adaptive_tempo_config.dart';
 import 'adaptive_tempo_decision.dart';
 import 'adaptive_tempo_input.dart';
 import 'run_session_config.dart';
+import 'cadence_quality.dart';
 
 class _HrSample {
   final DateTime t;
@@ -187,27 +188,28 @@ class AdaptiveTempoController {
     // check for non-response after previous increase: if enough time has passed, evaluate response
     if (_lastAutomaticIncrease != null &&
         input.timestamp.difference(_lastAutomaticIncrease!) >=
-            config.nonResponseWindow &&
-        _cadenceAtLastIncrease != null &&
-        input.measuredCadenceSpm != null) {
-      final cadenceDelta =
-          (input.measuredCadenceSpm! - _cadenceAtLastIncrease!);
-      if (cadenceDelta.abs() < 2.0) {
-        _ineffectiveIncreaseCount += 1;
-        // if count now exceeds limit, hold
-        if (_ineffectiveIncreaseCount >= config.maxIneffectiveIncreases) {
-          _lastEvaluation = input.timestamp;
-          return _hold(
-            AdaptiveTempoReason.holdNonResponse,
-            input,
-            smoothedHr: smoothedHr,
-            hrTrend: hrTrendBpmPerMinute,
-            heldByNonResponseGate: true,
-          );
+            config.nonResponseWindow) {
+      // Only consider non-response when we have a usable cadence value
+      if (_cadenceAtLastIncrease != null && input.measuredCadenceSpm != null) {
+        final cadenceDelta =
+            (input.measuredCadenceSpm! - _cadenceAtLastIncrease!);
+        if (cadenceDelta.abs() < 2.0) {
+          _ineffectiveIncreaseCount += 1;
+          // if count now exceeds limit, hold
+          if (_ineffectiveIncreaseCount >= config.maxIneffectiveIncreases) {
+            _lastEvaluation = input.timestamp;
+            return _hold(
+              AdaptiveTempoReason.holdNonResponse,
+              input,
+              smoothedHr: smoothedHr,
+              hrTrend: hrTrendBpmPerMinute,
+              heldByNonResponseGate: true,
+            );
+          }
+        } else {
+          // successful response; reset ineffective count
+          _ineffectiveIncreaseCount = 0;
         }
-      } else {
-        // successful response; reset ineffective count
-        _ineffectiveIncreaseCount = 0;
       }
     }
 
@@ -254,11 +256,20 @@ class AdaptiveTempoController {
     );
     final minComfort = naturalMusicBpm * (1.0 - clampPercent);
     final maxComfort = naturalMusicBpm * (1.0 + clampPercent);
+    // Combine comfort bounds with hard effective bounds. If comfort bounds are
+    // inconsistent with hard limits, fall back to hard limits so HR-only
+    // adaptation can continue.
+    final lowerBound = max(config.minEffectiveMusicBpm, minComfort);
+    final upperBound = min(config.maxEffectiveMusicBpm, maxComfort);
 
-    // clamp to comfort range then to hard bounds
-    double clamped = requested.clamp(minComfort, maxComfort);
-    clamped =
-        clamped.clamp(config.minEffectiveMusicBpm, config.maxEffectiveMusicBpm);
+    double clamped;
+    if (lowerBound <= upperBound) {
+      clamped = requested.clamp(lowerBound, upperBound).toDouble();
+    } else {
+      clamped = requested
+          .clamp(config.minEffectiveMusicBpm, config.maxEffectiveMusicBpm)
+          .toDouble();
+    }
 
     // if no change after clamping
     if ((clamped - input.currentEffectiveMusicBpm).abs() < 0.0001) {
@@ -286,7 +297,14 @@ class AdaptiveTempoController {
     _lastAutomaticChange = input.timestamp;
     if (action == AdaptiveTempoAction.increase) {
       _lastAutomaticIncrease = input.timestamp;
-      _cadenceAtLastIncrease = input.measuredCadenceSpm;
+      // Only store cadence-at-increase if cadence is usable
+      if (input.measuredCadenceSpm != null &&
+          (input.cadenceQuality == CadenceQuality.good ||
+              input.cadenceQuality == CadenceQuality.fair)) {
+        _cadenceAtLastIncrease = input.measuredCadenceSpm;
+      } else {
+        _cadenceAtLastIncrease = null;
+      }
     }
 
     _lastEvaluation = input.timestamp;

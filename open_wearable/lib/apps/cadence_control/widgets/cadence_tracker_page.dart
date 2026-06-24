@@ -232,17 +232,25 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final audio = _audioController;
     if (audio == null) return;
 
-    final zone = defaultTargetHeartRateZone;
-    final effMax = _settings.effectiveMaxHeartRate;
-    final center = zone.targetCenterBpm(effMax);
-    final low = zone.lowerBpmBound(effMax) - _settings.outsideZoneMarginBpm;
-    final high = (zone.upperBpmBound(effMax) ??
-            (_settings.effectiveMaxHeartRate.toDouble())) +
-        _settings.outsideZoneMarginBpm;
+    final target = _adaptiveTargetBounds();
 
-    // Determine warmup natural cadence fallback for comfort clamp
-    final naturalCadenceForClamp = _latestMeasuredCadenceSpm ??
-        (_audioEffectiveBpm.toDouble()).clamp(90.0, 200.0);
+    // Determine warmup natural cadence fallback for comfort clamp and whether
+    // cadence will be used for adaptive clamp / non-response logic.
+    final cadenceUsableForAdaptiveClamp = _isCadenceUsableForAdaptiveClamp(
+      _latestMeasuredCadenceSpm,
+      _latestCadenceQuality,
+    );
+
+    final naturalCadenceForClamp = cadenceUsableForAdaptiveClamp
+        ? (_latestMeasuredCadenceSpm ?? _audioEffectiveBpm.toDouble())
+        : (_audioEffectiveBpm.toDouble()).clamp(90.0, 200.0).toDouble();
+
+    final measuredCadenceForController =
+        cadenceUsableForAdaptiveClamp ? _latestMeasuredCadenceSpm : null;
+
+    final cadenceQualityForController = cadenceUsableForAdaptiveClamp
+        ? (_latestCadenceQuality ?? CadenceQuality.unavailable)
+        : CadenceQuality.unavailable;
 
     final input = AdaptiveTempoInput(
       timestamp: DateTime.now().toUtc(),
@@ -250,12 +258,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       condition: snap.condition,
       selectedHeartRateBpm: _latestSelectedHrBpm,
       selectedHeartRateValid: _latestSelectedHrValid,
-      measuredCadenceSpm: _latestMeasuredCadenceSpm,
-      cadenceQuality: _latestCadenceQuality ?? CadenceQuality.unavailable,
-      targetHrLow: low,
-      targetHrHigh: high,
-      targetHrCenter: center,
-      warmupNaturalCadenceSpm: naturalCadenceForClamp,
+      measuredCadenceSpm: measuredCadenceForController,
+      cadenceQuality: cadenceQualityForController,
+      targetHrLow: target.low,
+      targetHrHigh: target.high,
+      targetHrCenter: target.center,
+      warmupNaturalCadenceSpm: naturalCadenceForClamp.toDouble(),
       currentEffectiveMusicBpm: _audioEffectiveBpm.toDouble(),
       currentBaseTrackBpm: _currentAudioTrack?.baseBpm.toDouble() ??
           _audioEffectiveBpm.toDouble(),
@@ -274,6 +282,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       'hrValid=$_latestSelectedHrValid; '
       'cadence=${_latestMeasuredCadenceSpm ?? 'null'}; '
       'cadenceQuality=${_latestCadenceQuality?.name ?? 'null'}; '
+      'cadenceUsedForClamp=$cadenceUsableForAdaptiveClamp; '
+      'targetSource=${target.sourceLabel}; '
+      'targetLow=${target.low.toStringAsFixed(1)}; '
+      'targetHigh=${target.high.toStringAsFixed(1)}; '
+      'targetCenter=${target.center.toStringAsFixed(1)}; '
       'currentEffective=$_audioEffectiveBpm; '
       'base=${_currentAudioTrack?.baseBpm ?? 'null'}; '
       'action=${decision.action.name}; '
@@ -634,6 +647,51 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
 
     return fallbackFrequency;
+  }
+
+  ({double low, double high, double center, String sourceLabel})
+      _adaptiveTargetBounds() {
+    final margin = _settings.outsideZoneMarginBpm;
+    final manualTarget = _settings.manualTargetHeartRateBpm;
+
+    if (manualTarget != null && manualTarget > 0 && manualTarget.isFinite) {
+      return (
+        low: (manualTarget - margin).clamp(0, double.infinity).toDouble(),
+        high: (manualTarget + margin).toDouble(),
+        center: manualTarget.toDouble(),
+        sourceLabel: 'manual',
+      );
+    }
+
+    final zone = defaultTargetHeartRateZone;
+    final effectiveMaxHeartRate = _settings.effectiveMaxHeartRate;
+    final low = zone.lowerBpmBound(effectiveMaxHeartRate) - margin;
+    final high = (zone.upperBpmBound(effectiveMaxHeartRate) ??
+            effectiveMaxHeartRate.toDouble()) +
+        margin;
+    final center = zone.targetCenterBpm(effectiveMaxHeartRate);
+
+    return (
+      low: low,
+      high: high,
+      center: center,
+      sourceLabel: zone.label,
+    );
+  }
+
+  bool _isCadenceUsableForAdaptiveClamp(
+    double? cadenceSpm,
+    CadenceQuality? quality,
+  ) {
+    if (cadenceSpm == null || !cadenceSpm.isFinite) return false;
+    if (cadenceSpm < 70 || cadenceSpm > 240) return false;
+    switch (quality) {
+      case CadenceQuality.good:
+      case CadenceQuality.fair:
+        return true;
+      default:
+        return false;
+    }
   }
 
   SensorConfigurationValue _selectBestConfigurationValue(
@@ -1118,18 +1176,18 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem(value: 'session', child: Text('Session')),
+              // PopupMenuItem(value: 'session', child: Text('Session')),
               PopupMenuItem(value: 'settings', child: Text('Settings')),
-              PopupMenuItem(
-                value: 'participant',
-                child: Text('Participant setup'),
-              ),
+              // PopupMenuItem(
+              //   value: 'participant',
+              //   child: Text('Participant setup'),
+              // ),
               PopupMenuItem(value: 'export', child: Text('Export/share')),
               PopupMenuItem(value: 'debug', child: Text('Debug/test mode')),
-              PopupMenuItem(
-                value: 'about',
-                child: Text('About / research disclaimer'),
-              ),
+              // PopupMenuItem(
+              //   value: 'about',
+              //   child: Text('About / research disclaimer'),
+              // ),
             ],
             icon: const Icon(Icons.more_vert_rounded),
           ),
