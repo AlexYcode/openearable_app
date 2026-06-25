@@ -45,6 +45,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late bool _showAdaptiveDebug;
   late bool _adaptDuringCooldown;
   late ControllerHrSourcePriority _controllerPriority;
+  late CadenceRecordingFileLocation _recordingFileLocation;
 
   @override
   void initState() {
@@ -100,6 +101,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _showAdaptiveDebug = widget.initialSettings.showAdaptiveDebug;
     _adaptDuringCooldown = widget.initialSettings.sessionAdaptDuringCooldown;
     _controllerPriority = widget.initialSettings.controllerHrSourcePriority;
+    _recordingFileLocation = widget.initialSettings.recordingFileLocation;
   }
 
   @override
@@ -171,6 +173,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       comfortClampPercent: double.tryParse(_comfortClampController.text) ??
           widget.initialSettings.comfortClampPercent,
       controllerHrSourcePriority: _controllerPriority,
+      recordingFileLocation: _recordingFileLocation,
       showAdaptiveDebug: _showAdaptiveDebug,
       sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
@@ -228,6 +231,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       comfortClampPercent: double.tryParse(_comfortClampController.text) ??
           widget.initialSettings.comfortClampPercent,
       controllerHrSourcePriority: _controllerPriority,
+      recordingFileLocation: _recordingFileLocation,
       showAdaptiveDebug: _showAdaptiveDebug,
       sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
@@ -490,6 +494,30 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
               context,
               title: 'Session protocol',
               children: [
+                DropdownButtonFormField<CadenceRecordingFileLocation>(
+                  initialValue: _recordingFileLocation,
+                  decoration: const InputDecoration(
+                    labelText: 'Recording file location',
+                    helperText:
+                        'Auto uses Android external app storage; other platforms use app documents.',
+                  ),
+                  items: CadenceRecordingFileLocation.values
+                      .map(
+                        (location) => DropdownMenuItem<
+                            CadenceRecordingFileLocation>(
+                          value: location,
+                          child: Text(location.label),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _recordingFileLocation = v;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
                   initialValue: _selectedWarmupSeconds,
                   decoration:

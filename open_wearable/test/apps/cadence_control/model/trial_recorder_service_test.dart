@@ -99,6 +99,45 @@ void main() {
       );
     });
 
+    test('cannot restart after completion without reset', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      await service.stopCompleted();
+
+      expect(
+        () => service.start(
+          participantRef: buildParticipant(),
+          metadata: buildMetadata(),
+          baseDirectory: tempDir,
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('can restart after reset', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      await service.stopCompleted();
+      await service.reset();
+
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      expect(service.state.phase, TrialRecordingPhase.recording);
+      expect(service.state.sampleCount, 0);
+    });
+
     test('writes participant/session json, timeline, adaptation and summary',
         () async {
       await service.start(

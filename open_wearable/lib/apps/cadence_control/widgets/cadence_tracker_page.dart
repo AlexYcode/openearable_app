@@ -96,7 +96,6 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   // Reduce selected-HR spam by only logging when something meaningful changes.
   String? _lastSelectedHrDebugLine;
   RunSessionPhase? _lastAdaptivePhase;
-  RunSessionPhase? _lastRecordingPhase;
   int? _lastRecordedEpochSecond;
   int _trialSessionSequenceNumber = 1;
   TrialParticipantRef? _trialParticipantRef;
@@ -220,9 +219,6 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 
   void _onRunSessionSnapshot(RunSessionStateSnapshot snap) async {
-    final RunSessionPhase? previousRecordingPhase = _lastRecordingPhase;
-    _lastRecordingPhase = snap.phase;
-
     try {
       await _startTrialRecordingIfNeeded(snap);
     } catch (error) {
@@ -355,8 +351,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       debugPrint('[trial recording] tick failed: $error');
     }
 
-    if (previousRecordingPhase != RunSessionPhase.completed &&
-        snap.phase == RunSessionPhase.completed) {
+    if (snap.phase == RunSessionPhase.completed) {
       try {
         await _stopTrialRecordingCompleted();
       } catch (error) {
@@ -364,8 +359,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       }
     }
 
-    if (previousRecordingPhase != RunSessionPhase.earlyStopped &&
-        snap.phase == RunSessionPhase.earlyStopped) {
+    if (snap.phase == RunSessionPhase.earlyStopped) {
       try {
         await _stopTrialRecordingEarly('early_stopped');
       } catch (error) {
@@ -628,11 +622,29 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 
   void _handleNewSession() {
+    final recorder = _trialRecorder;
+    _trialRecorder = null;
+    _lastRecordedEpochSecond = null;
+    _lastAdaptivePhase = null;
+    if (recorder != null) {
+      unawaited(recorder.reset());
+    }
     _createRunSessionController(_debugSessionMode);
   }
 
   Future<Directory> _cadenceRecordingBaseDirectory() async {
-    return getApplicationDocumentsDirectory();
+    switch (_settings.recordingFileLocation) {
+      case CadenceRecordingFileLocation.platformDefault:
+        if (Platform.isAndroid) {
+          return (await getExternalStorageDirectory()) ??
+              getApplicationDocumentsDirectory();
+        }
+        return getApplicationDocumentsDirectory();
+      case CadenceRecordingFileLocation.appDocuments:
+        return getApplicationDocumentsDirectory();
+      case CadenceRecordingFileLocation.temporaryDirectory:
+        return getTemporaryDirectory();
+    }
   }
 
   TrialParticipantRef _currentParticipantRef() {
@@ -700,6 +712,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         'comfort_clamp_percent': _settings.comfortClampPercent,
         'controller_hr_source_priority':
             _settings.controllerHrSourcePriority.name,
+        'recording_file_location':
+            _settings.recordingFileLocation.serializedLabel,
         'target_hr_low': target.low,
         'target_hr_high': target.high,
       },
@@ -820,13 +834,17 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     RunSessionStateSnapshot snap,
   ) async {
     if (!_trialRecordingEnabled) return;
-    if (!(_lastRecordingPhase == RunSessionPhase.setup &&
-        snap.phase == RunSessionPhase.warmup)) {
+    if (snap.phase != RunSessionPhase.warmup || !snap.started) {
       return;
     }
 
-    final TrialRecorderService recorder =
-        _trialRecorder ?? TrialRecorderService();
+    final existingRecorder = _trialRecorder;
+    if (existingRecorder != null &&
+        existingRecorder.state.phase == TrialRecordingPhase.recording) {
+      return;
+    }
+
+    final TrialRecorderService recorder = TrialRecorderService();
     final TrialSessionMetadata metadata = _buildTrialSessionMetadata(snap);
     final Directory baseDirectory = await _cadenceRecordingBaseDirectory();
 

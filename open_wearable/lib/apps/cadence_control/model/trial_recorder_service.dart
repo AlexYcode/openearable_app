@@ -15,6 +15,7 @@ class TrialRecorderService {
   TrialRecordingState _state = const TrialRecordingState.idle();
   TrialSessionMetadata? _metadata;
   TrialSessionFileLayout? _layout;
+  bool _hasStartedSession = false;
   final List<TrialDerivedTimelineSample> _samples =
       <TrialDerivedTimelineSample>[];
   final List<TrialAdaptationEvent> _adaptationEvents = <TrialAdaptationEvent>[];
@@ -34,7 +35,7 @@ class TrialRecorderService {
     required TrialSessionMetadata metadata,
     required Directory baseDirectory,
   }) async {
-    if (_state.phase == TrialRecordingPhase.recording) {
+    if (_hasStartedSession) {
       throw StateError('Trial recording is already active.');
     }
 
@@ -68,6 +69,7 @@ class TrialRecorderService {
       _layout = layout;
       _samples.clear();
       _adaptationEvents.clear();
+      _hasStartedSession = true;
       _state = TrialRecordingState(
         phase: TrialRecordingPhase.recording,
         sessionDirectoryPath: layout.sessionDirectory.path,
@@ -170,6 +172,7 @@ class TrialRecorderService {
   Future<void> reset() async {
     _metadata = null;
     _layout = null;
+    _hasStartedSession = false;
     _samples.clear();
     _adaptationEvents.clear();
     _state = const TrialRecordingState.idle();
