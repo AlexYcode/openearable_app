@@ -27,6 +27,31 @@ extension HrMaxSourceLabel on HrMaxSource {
       };
 }
 
+enum CadenceRecordingFileLocation {
+  platformDefault,
+  appDocuments,
+  temporaryDirectory,
+}
+
+extension CadenceRecordingFileLocationLabel
+    on CadenceRecordingFileLocation {
+  String get serializedLabel => switch (this) {
+        CadenceRecordingFileLocation.platformDefault => 'platform_default',
+        CadenceRecordingFileLocation.appDocuments => 'app_documents',
+        CadenceRecordingFileLocation.temporaryDirectory =>
+          'temporary_directory',
+      };
+
+  String get label => switch (this) {
+        CadenceRecordingFileLocation.platformDefault =>
+          'Auto (recommended)',
+        CadenceRecordingFileLocation.appDocuments =>
+          'App documents (internal)',
+        CadenceRecordingFileLocation.temporaryDirectory =>
+          'Temporary directory',
+      };
+}
+
 class CadenceProfileSettings {
   static const String defaultParticipantId = 'participant-001';
   static const String defaultRunningExperienceCategory = 'recreational';
@@ -50,6 +75,7 @@ class CadenceProfileSettings {
   final bool showAdaptiveDebug;
   final bool sessionAdaptDuringCooldown;
   final ControllerHrSourcePriority controllerHrSourcePriority;
+  final CadenceRecordingFileLocation recordingFileLocation;
   final int sessionWarmupDurationSeconds;
   final int sessionTargetRunDurationSeconds;
   final int sessionCooldownGuidanceSeconds;
@@ -83,6 +109,7 @@ class CadenceProfileSettings {
     this.showAdaptiveDebug = false,
     this.sessionAdaptDuringCooldown = false,
     this.controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
+    this.recordingFileLocation = CadenceRecordingFileLocation.platformDefault,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
@@ -109,7 +136,8 @@ class CadenceProfileSettings {
         comfortClampPercent = 0.075,
         showAdaptiveDebug = false,
         sessionAdaptDuringCooldown = false,
-        controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst;
+        controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
+        recordingFileLocation = CadenceRecordingFileLocation.platformDefault;
 
   static const List<int> allowedWarmupOptionsSeconds = <int>[
     120,
@@ -185,6 +213,7 @@ class CadenceProfileSettings {
     Object? showAdaptiveDebug = _unset,
     Object? sessionAdaptDuringCooldown = _unset,
     Object? controllerHrSourcePriority = _unset,
+    Object? recordingFileLocation = _unset,
   }) {
     return CadenceProfileSettings(
       participantId: participantId == _unset
@@ -254,9 +283,12 @@ class CadenceProfileSettings {
       sessionAdaptDuringCooldown: sessionAdaptDuringCooldown == _unset
           ? this.sessionAdaptDuringCooldown
           : sessionAdaptDuringCooldown as bool,
-        controllerHrSourcePriority: controllerHrSourcePriority == _unset
+      controllerHrSourcePriority: controllerHrSourcePriority == _unset
           ? this.controllerHrSourcePriority
           : controllerHrSourcePriority as ControllerHrSourcePriority,
+      recordingFileLocation: recordingFileLocation == _unset
+          ? this.recordingFileLocation
+          : recordingFileLocation as CadenceRecordingFileLocation,
     );
   }
 

@@ -36,6 +36,22 @@ void main() {
     expect(settings.manualTempoStepBpm, 3);
   });
 
+  test('default recording file location is platform default', () {
+    const settings = CadenceProfileSettings(
+      age: 30,
+      gender: AthleteGender.other,
+    );
+
+    expect(
+      settings.recordingFileLocation,
+      CadenceRecordingFileLocation.platformDefault,
+    );
+    expect(
+      settings.recordingFileLocation.serializedLabel,
+      'platform_default',
+    );
+  });
+
   test('manual target BPM override is preserved', () {
     const settings = CadenceProfileSettings(
       age: 30,
@@ -57,6 +73,7 @@ void main() {
       runningExperienceCategory: 'regular',
       manualTargetHeartRateBpm: 145,
       manualTempoStepBpm: 4,
+      recordingFileLocation: CadenceRecordingFileLocation.temporaryDirectory,
     );
 
     final next = settings.copyWith(age: 31);
@@ -69,6 +86,8 @@ void main() {
     expect(next.runningExperienceCategory, 'regular');
     expect(next.manualTargetHeartRateBpm, 145);
     expect(next.manualTempoStepBpm, 4);
+    expect(next.recordingFileLocation,
+        CadenceRecordingFileLocation.temporaryDirectory,);
   });
 
   test('copyWith updates participant fields', () {
