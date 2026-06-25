@@ -1,0 +1,211 @@
+// ignore_for_file: require_trailing_commas
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_sample.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_participant_ref.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_recorder_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_session_metadata.dart';
+
+void main() {
+  group('TrialRecorderService', () {
+    late Directory tempDir;
+    late TrialRecorderService service;
+
+    setUp(() async {
+      tempDir =
+          await Directory.systemTemp.createTemp('trial_recorder_service_test_');
+      service = TrialRecorderService();
+    });
+
+    tearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    TrialParticipantRef buildParticipant() {
+      return TrialParticipantRef(
+        participantId: 'P0007',
+        participantIdMode: TrialParticipantIdMode.sequential,
+        createdAtUtc: DateTime.utc(2026, 6, 25),
+      );
+    }
+
+    TrialSessionMetadata buildMetadata() {
+      return TrialSessionMetadata(
+        participantId: 'P0007',
+        sessionId: '20260529T142233Z_P7K4M_S03_adaptiveContinuous_A8Q2',
+        condition: 'adaptiveContinuous',
+        age: 30,
+        genderCategory: 'other',
+        enteredHrMax: 190,
+        weeklyRunningKm: 24,
+      );
+    }
+
+    TrialDerivedTimelineSample buildSample(int elapsedMs, double hr) {
+      return TrialDerivedTimelineSample(
+        utcTimestamp: DateTime.utc(2026, 6, 25, 10, 0, elapsedMs ~/ 1000),
+        participantId: 'P0007',
+        sessionId: '20260529T142233Z_P7K4M_S03_adaptiveContinuous_A8Q2',
+        sessionElapsedMs: elapsedMs,
+        selectedHr: hr,
+        targetHrLow: 140,
+        targetHrHigh: 150,
+        openearableHr: hr,
+        polarHr: hr - 1,
+        openearablePpgQuality: 'good',
+      );
+    }
+
+    TrialAdaptationEvent buildEvent() {
+      return TrialAdaptationEvent(
+        utcTimestamp: DateTime.utc(2026, 6, 25, 10, 0, 1),
+        participantId: 'P0007',
+        sessionId: '20260529T142233Z_P7K4M_S03_adaptiveContinuous_A8Q2',
+        previousEffectiveMusicBpm: 160,
+        newEffectiveMusicBpm: 163,
+        action: 'increase',
+        success: true,
+      );
+    }
+
+    test('cannot add sample before start', () async {
+      expect(
+        () => service.addDerivedSample(buildSample(0, 145)),
+        throwsStateError,
+      );
+    });
+
+    test('cannot start twice', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      expect(
+        () => service.start(
+          participantRef: buildParticipant(),
+          metadata: buildMetadata(),
+          baseDirectory: tempDir,
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('writes participant/session json, timeline, adaptation and summary',
+        () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      await service.addDerivedSample(buildSample(0, 145));
+      await service.addDerivedSample(buildSample(1000, 147));
+      await service.addAdaptationEvent(buildEvent());
+
+      final summary = await service.stopCompleted(
+        feedback: TrialFeedback(
+          timestampUtc: DateTime.utc(2026, 6, 25, 10, 30),
+          feelingScale: 2,
+        ),
+      );
+
+      expect(service.state.phase, TrialRecordingPhase.completed);
+      expect(summary.totalTimeInZone, greaterThanOrEqualTo(0));
+
+      final sessionDir = Directory(service.state.sessionDirectoryPath!);
+      expect(
+          await File(
+                  '${sessionDir.path}${Platform.pathSeparator}participant_ref.json')
+              .exists(),
+          isTrue);
+      expect(
+          await File(
+                  '${sessionDir.path}${Platform.pathSeparator}session_metadata.json')
+              .exists(),
+          isTrue);
+      expect(
+          await File(
+                  '${sessionDir.path}${Platform.pathSeparator}derived_timeline.csv')
+              .exists(),
+          isTrue);
+      expect(
+          await File(
+                  '${sessionDir.path}${Platform.pathSeparator}adaptation_events.csv')
+              .exists(),
+          isTrue);
+      expect(
+          await File('${sessionDir.path}${Platform.pathSeparator}summary.csv')
+              .exists(),
+          isTrue);
+      expect(
+          await Directory('${sessionDir.path}${Platform.pathSeparator}raw')
+              .exists(),
+          isTrue);
+
+      final timelineLines = await File(
+              '${sessionDir.path}${Platform.pathSeparator}derived_timeline.csv')
+          .readAsLines();
+      expect(timelineLines.length, greaterThanOrEqualTo(3));
+
+      final adaptationLines = await File(
+              '${sessionDir.path}${Platform.pathSeparator}adaptation_events.csv')
+          .readAsLines();
+      expect(adaptationLines.length, greaterThanOrEqualTo(2));
+
+      final summaryLines =
+          await File('${sessionDir.path}${Platform.pathSeparator}summary.csv')
+              .readAsLines();
+      expect(summaryLines.length, greaterThanOrEqualTo(2));
+    });
+
+    test('empty session still writes summary', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      final summary = await service.stopCompleted();
+      expect(summary.totalTimeInZone, 0);
+      expect(service.state.phase, TrialRecordingPhase.completed);
+    });
+
+    test('early stop writes early_stop true', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      await service.addDerivedSample(buildSample(0, 120));
+      final summary = await service.stopEarly(earlyStopReason: 'user_stop');
+
+      expect(summary.earlyStop, isTrue);
+      expect(summary.earlyStopReason, 'user_stop');
+      expect(service.state.phase, TrialRecordingPhase.earlyStopped);
+    });
+
+    test('session folder name does not include sensitive labels', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      final path = service.state.sessionDirectoryPath!.toLowerCase();
+      expect(path.contains('age'), isFalse);
+      expect(path.contains('gender'), isFalse);
+      expect(path.contains('hrmax'), isFalse);
+      expect(path.contains('weekly'), isFalse);
+    });
+  });
+}

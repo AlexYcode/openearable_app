@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ import 'package:open_wearable/models/wearable_display_group.dart';
 import 'package:open_wearable/view_models/sensor_configuration_provider.dart';
 import 'package:open_wearable/widgets/devices/devices_page.dart';
 import 'package:provider/provider.dart';
+import 'package:path_provider/path_provider.dart';
 import 'run_session_card.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
@@ -31,6 +33,13 @@ import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_controll
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_input.dart';
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_decision.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_participant_ref.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_session_id.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_session_metadata.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_sample.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_recorder_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
 
 class CadenceControlPage extends StatefulWidget {
   final Wearable wearable;
@@ -81,11 +90,18 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   StreamSubscription<RunSessionStateSnapshot>? _runSessionStateSub;
   double? _latestSelectedHrBpm;
   bool _latestSelectedHrValid = false;
+  SelectedHeartRateReading? _latestSelectedHeartRateReading;
   double? _latestMeasuredCadenceSpm;
   CadenceQuality? _latestCadenceQuality;
   // Reduce selected-HR spam by only logging when something meaningful changes.
   String? _lastSelectedHrDebugLine;
   RunSessionPhase? _lastAdaptivePhase;
+  RunSessionPhase? _lastRecordingPhase;
+  int? _lastRecordedEpochSecond;
+  int _trialSessionSequenceNumber = 1;
+  TrialParticipantRef? _trialParticipantRef;
+  TrialRecorderService? _trialRecorder;
+  final bool _trialRecordingEnabled = true;
   // Run session components (Cycle 5B)
   RunSessionController? _runSessionController;
   SessionCueService? _sessionCueService;
@@ -156,6 +172,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_cadenceSubscription?.cancel());
     _selectedHrSubscription = _selectedHeartRateStream?.listen((reading) {
       // stream provides a non-null SelectedHeartRateReading
+      _latestSelectedHeartRateReading = reading;
       _latestSelectedHrBpm = reading.beatsPerMinute;
       _latestSelectedHrValid = reading.isControllerEligible;
       final line =
@@ -203,6 +220,15 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 
   void _onRunSessionSnapshot(RunSessionStateSnapshot snap) async {
+    final RunSessionPhase? previousRecordingPhase = _lastRecordingPhase;
+    _lastRecordingPhase = snap.phase;
+
+    try {
+      await _startTrialRecordingIfNeeded(snap);
+    } catch (error) {
+      debugPrint('[trial recording] start failed: $error');
+    }
+
     // Reset adaptive controller when entering targetRun for the first time.
     if (_lastAdaptivePhase != snap.phase &&
         snap.phase == RunSessionPhase.targetRun) {
@@ -295,6 +321,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       'clamped=${decision.clampedEffectiveBpm.toStringAsFixed(1)}',
     );
 
+    bool? adaptationSuccess;
+
     // apply decision if required
     if ((decision.action == AdaptiveTempoAction.increase ||
             decision.action == AdaptiveTempoAction.decrease) &&
@@ -302,6 +330,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         snap.phase == RunSessionPhase.targetRun) {
       final target = decision.clampedEffectiveBpm.round();
       final success = await audio.selectTrackForTargetBpm(target);
+      adaptationSuccess = success;
       debugPrint(
         '[cadence adaptive apply] '
         'target=$target; '
@@ -312,6 +341,35 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       );
       if (!success) {
         debugPrint('[cadence adaptive apply] failed to apply target=$target');
+      }
+    } else if (decision.action != AdaptiveTempoAction.hold) {
+      adaptationSuccess = true;
+    }
+
+    try {
+      await _recordTrialTick(
+        snap,
+        adaptationSuccess: adaptationSuccess,
+      );
+    } catch (error) {
+      debugPrint('[trial recording] tick failed: $error');
+    }
+
+    if (previousRecordingPhase != RunSessionPhase.completed &&
+        snap.phase == RunSessionPhase.completed) {
+      try {
+        await _stopTrialRecordingCompleted();
+      } catch (error) {
+        debugPrint('[trial recording] stop completed failed: $error');
+      }
+    }
+
+    if (previousRecordingPhase != RunSessionPhase.earlyStopped &&
+        snap.phase == RunSessionPhase.earlyStopped) {
+      try {
+        await _stopTrialRecordingEarly('early_stopped');
+      } catch (error) {
+        debugPrint('[trial recording] stop early failed: $error');
       }
     }
 
@@ -573,6 +631,273 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _createRunSessionController(_debugSessionMode);
   }
 
+  Future<Directory> _cadenceRecordingBaseDirectory() async {
+    return getApplicationDocumentsDirectory();
+  }
+
+  TrialParticipantRef _currentParticipantRef() {
+    final existing = _trialParticipantRef;
+    if (existing != null && existing.participantId == _settings.participantId) {
+      return existing;
+    }
+
+    final String participantId = _settings.participantId.trim().isNotEmpty
+        ? _settings.participantId.trim()
+        : TrialParticipantRef.generateRandomShortId();
+
+    final TrialParticipantRef next = TrialParticipantRef(
+      participantId: participantId,
+      participantIdMode: TrialParticipantIdMode.sequential,
+      createdAtUtc: DateTime.now().toUtc(),
+    );
+    _trialParticipantRef = next;
+    return next;
+  }
+
+  TrialSessionMetadata _buildTrialSessionMetadata(
+    RunSessionStateSnapshot snap,
+  ) {
+    final DateTime now = DateTime.now().toUtc();
+    final TrialParticipantRef participantRef = _currentParticipantRef();
+    final TrialSessionId sessionId = TrialSessionId.create(
+      participantId: participantRef.participantId,
+      sessionSequenceNumber: _trialSessionSequenceNumber,
+      startedAtUtc: now,
+      condition: snap.condition.name,
+    );
+    final target = _adaptiveTargetBounds();
+
+    return TrialSessionMetadata(
+      participantId: participantRef.participantId,
+      sessionId: sessionId.sessionId,
+      date: now,
+      startTime: now,
+      condition: snap.condition.name,
+      conditionOrderPosition: null,
+      age: _settings.age,
+      genderCategory: _settings.gender.name,
+      enteredHrMax: _settings.measuredMaxHeartRate,
+      estimatedHrMax: _settings.estimatedMaxHeartRate,
+      usedHrMax: _settings.effectiveMaxHeartRate,
+      hrMaxSource: _settings.hrMaxSource.serializedLabel,
+      weeklyRunningKm: _settings.weeklyRunningKm,
+      runningExperienceCategory: _settings.runningExperienceCategory,
+      treadmillOrOutdoor: null,
+      routeIdOrTreadmillId: null,
+      surface: null,
+      ambientTemperatureIfAvailable: null,
+      weatherNoteIfOutdoor: null,
+      warmupDuration: _settings.sessionWarmupDurationSeconds,
+      targetDuration: _settings.sessionTargetRunDurationSeconds,
+      cooldownDuration: _settings.sessionCooldownGuidanceSeconds,
+      controllerSettingsSnapshot: <String, dynamic>{
+        'adaptive_control_method': _settings.adaptiveControlMethod.name,
+        'hr_smoothing_window_seconds': _settings.hrSmoothingWindowSeconds,
+        'outside_zone_margin_bpm': _settings.outsideZoneMarginBpm,
+        'continuous_step_percent': _settings.continuousStepPercent,
+        'jump_step_percent': _settings.jumpStepPercent,
+        'settling_gate_seconds': _settings.settlingGateSeconds,
+        'comfort_clamp_percent': _settings.comfortClampPercent,
+        'controller_hr_source_priority':
+            _settings.controllerHrSourcePriority.name,
+        'target_hr_low': target.low,
+        'target_hr_high': target.high,
+      },
+      audioSettingsSnapshot: <String, dynamic>{
+        'track_id': _currentAudioTrack?.id,
+        'track_base_bpm': _currentAudioTrack?.baseBpm,
+        'playback_speed': _audioPlaybackSpeed,
+        'effective_music_bpm': _audioEffectiveBpm,
+      },
+      deviceIdsPseudonymized: <String>[
+        'OE_${widget.wearable.deviceId.hashCode.abs()}',
+        if (widget.polarCompanionWearable != null)
+          'PO_${widget.polarCompanionWearable!.deviceId.hashCode.abs()}',
+      ],
+      deviceFirmwareVersions: null,
+      appCommitSha: null,
+      libraryCommitSha: null,
+      earlyStop: false,
+      earlyStopReason: null,
+      createdAtUtc: now,
+    );
+  }
+
+  TrialDerivedTimelineSample _buildCurrentDerivedSample(
+    RunSessionStateSnapshot snap,
+  ) {
+    final target = _adaptiveTargetBounds();
+    final reading = _latestSelectedHeartRateReading;
+    final openearableHr = reading?.openEarableReading?.beatsPerMinute;
+    final polarHr = reading?.polarReading?.beatsPerMinute;
+
+    return TrialDerivedTimelineSample(
+      utcTimestamp: DateTime.now().toUtc(),
+      appMonotonicTimestampUs: DateTime.now().microsecondsSinceEpoch,
+      sessionElapsedMs: snap.elapsed.inMilliseconds,
+      participantId: _currentParticipantRef().participantId,
+      sessionId: _trialRecorder?.metadata?.sessionId ?? '',
+      phase: snap.phase.name,
+      condition: snap.condition.name,
+      strategy: _settings.adaptiveControlMethod.name,
+      targetHrLow: target.low,
+      targetHrHigh: target.high,
+      targetHrCenter: target.center,
+      openearableHr: openearableHr,
+      openearableHrAgeMs: null,
+      openearablePpgQuality: null,
+      openearableHrControllerEligible: _latestSelectedHrValid,
+      polarHr: polarHr,
+      polarHrAgeMs: null,
+      polarConnected: widget.polarCompanionWearable != null,
+      selectedHrSource: reading?.source.name,
+      selectedHr: reading?.beatsPerMinute,
+      openearableMinusPolarHr:
+          reading?.hrDifferenceBpm != null ? -reading!.hrDifferenceBpm! : null,
+      cadenceEarable: _latestMeasuredCadenceSpm,
+      cadenceEarableQuality: _latestCadenceQuality?.name,
+      cadencePolar: null,
+      cadencePolarQuality: null,
+      selectedCadenceSource:
+          _latestMeasuredCadenceSpm != null ? 'openEarable' : null,
+      naturalCadenceWarmup: snap.phase == RunSessionPhase.warmup
+          ? _latestMeasuredCadenceSpm
+          : null,
+      musicMode: snap.condition.name,
+      musicBaseBpm: _currentAudioTrack?.baseBpm.toDouble(),
+      playbackSpeed: _audioPlaybackSpeed,
+      effectiveMusicBpm: _audioEffectiveBpm.toDouble(),
+      trackId: _currentAudioTrack?.id,
+      audioRoute: null,
+      adaptationAction: _lastAdaptiveDecision?.action.name,
+      adaptationReason: _lastAdaptiveDecision?.reason,
+      hrError: _lastAdaptiveDecision?.hrErrorFromCenter,
+      hrTrendBpmPerMin: _lastAdaptiveDecision?.hrTrendBpmPerMinute,
+      userOverride: false,
+      sensorConnectionState: widget.polarCompanionWearable == null
+          ? 'openearable_only'
+          : 'openearable_polar',
+      earlyStop: snap.earlyStopped,
+    );
+  }
+
+  TrialAdaptationEvent? _buildAdaptationEventIfChanged(
+    RunSessionStateSnapshot snap, {
+    required bool? success,
+  }) {
+    final decision = _lastAdaptiveDecision;
+    if (decision == null) return null;
+    if (decision.action == AdaptiveTempoAction.hold) return null;
+
+    return TrialAdaptationEvent(
+      utcTimestamp: DateTime.now().toUtc(),
+      appMonotonicTimestampUs: DateTime.now().microsecondsSinceEpoch,
+      sessionElapsedMs: snap.elapsed.inMilliseconds,
+      participantId: _currentParticipantRef().participantId,
+      sessionId: _trialRecorder?.metadata?.sessionId ?? '',
+      phase: snap.phase.name,
+      condition: snap.condition.name,
+      strategy: _settings.adaptiveControlMethod.name,
+      previousEffectiveMusicBpm: _audioEffectiveBpm.toDouble(),
+      requestedEffectiveMusicBpm: decision.requestedEffectiveBpm,
+      clampedEffectiveMusicBpm: decision.clampedEffectiveBpm,
+      newEffectiveMusicBpm: decision.clampedEffectiveBpm,
+      previousTrackId: _currentAudioTrack?.id,
+      newTrackId: _currentAudioTrack?.id,
+      action: decision.action.name,
+      reason: decision.reason,
+      selectedHr: _latestSelectedHrBpm,
+      targetHrLow: _adaptiveTargetBounds().low,
+      targetHrHigh: _adaptiveTargetBounds().high,
+      targetHrCenter: _adaptiveTargetBounds().center,
+      cadence: _latestMeasuredCadenceSpm,
+      cadenceQuality: _latestCadenceQuality?.name,
+      success: success,
+    );
+  }
+
+  Future<void> _startTrialRecordingIfNeeded(
+    RunSessionStateSnapshot snap,
+  ) async {
+    if (!_trialRecordingEnabled) return;
+    if (!(_lastRecordingPhase == RunSessionPhase.setup &&
+        snap.phase == RunSessionPhase.warmup)) {
+      return;
+    }
+
+    final TrialRecorderService recorder =
+        _trialRecorder ?? TrialRecorderService();
+    final TrialSessionMetadata metadata = _buildTrialSessionMetadata(snap);
+    final Directory baseDirectory = await _cadenceRecordingBaseDirectory();
+
+    await recorder.start(
+      participantRef: _currentParticipantRef(),
+      metadata: metadata,
+      baseDirectory: baseDirectory,
+    );
+
+    _trialRecorder = recorder;
+    _trialSessionSequenceNumber += 1;
+    _lastRecordedEpochSecond = null;
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _recordTrialTick(
+    RunSessionStateSnapshot snap, {
+    bool? adaptationSuccess,
+  }) async {
+    final recorder = _trialRecorder;
+    if (recorder == null ||
+        recorder.state.phase != TrialRecordingPhase.recording) {
+      return;
+    }
+
+    final int epochSecond =
+        DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    if (_lastRecordedEpochSecond != epochSecond) {
+      _lastRecordedEpochSecond = epochSecond;
+      await recorder.addDerivedSample(_buildCurrentDerivedSample(snap));
+    }
+
+    final TrialAdaptationEvent? adaptation = _buildAdaptationEventIfChanged(
+      snap,
+      success: adaptationSuccess,
+    );
+    if (adaptation != null) {
+      await recorder.addAdaptationEvent(adaptation);
+    }
+
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _stopTrialRecordingCompleted() async {
+    final recorder = _trialRecorder;
+    if (recorder == null ||
+        recorder.state.phase != TrialRecordingPhase.recording) {
+      return;
+    }
+    await recorder.stopCompleted();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _stopTrialRecordingEarly(String? reason) async {
+    final recorder = _trialRecorder;
+    if (recorder == null ||
+        recorder.state.phase != TrialRecordingPhase.recording) {
+      return;
+    }
+    await recorder.stopEarly(earlyStopReason: reason);
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   void dispose() {
     final configProvider = _sensorConfigProvider;
@@ -594,6 +919,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_cadenceSubscription?.cancel());
     unawaited(_runSessionStateSub?.cancel());
     _adaptiveController = null;
+    unawaited(_trialRecorder?.abandon(reason: 'page_disposed'));
     unawaited(_sessionCueService?.dispose());
     super.dispose();
   }
@@ -1248,6 +1574,21 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             profileSettings: _settings,
             debugMode: _debugSessionMode,
             onNewSession: _handleNewSession,
+          ),
+          const SizedBox(height: 8),
+          Builder(
+            builder: (context) {
+              final TrialRecordingState recorderState =
+                  _trialRecorder?.state ?? const TrialRecordingState.idle();
+              return Text(
+                'Recording: ${recorderState.phase.name} | '
+                'Folder: ${recorderState.sessionDirectoryPath ?? '--'} | '
+                'Samples: ${recorderState.sampleCount}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              );
+            },
           ),
           if (_settings.showAdaptiveDebug)
             Card(

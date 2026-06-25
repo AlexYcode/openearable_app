@@ -1,0 +1,250 @@
+import 'dart:io';
+
+import 'trial_adaptation_event.dart';
+import 'trial_derived_timeline_sample.dart';
+import 'trial_feedback.dart';
+import 'trial_file_writer.dart';
+import 'trial_participant_ref.dart';
+import 'trial_recording_state.dart';
+import 'trial_session_metadata.dart';
+import 'trial_session_summary.dart';
+
+class TrialRecorderService {
+  final TrialFileWriter _fileWriter;
+
+  TrialRecordingState _state = const TrialRecordingState.idle();
+  TrialSessionMetadata? _metadata;
+  TrialSessionFileLayout? _layout;
+  final List<TrialDerivedTimelineSample> _samples =
+      <TrialDerivedTimelineSample>[];
+  final List<TrialAdaptationEvent> _adaptationEvents = <TrialAdaptationEvent>[];
+
+  TrialRecorderService({TrialFileWriter? fileWriter})
+      : _fileWriter = fileWriter ?? TrialFileWriter();
+
+  TrialRecordingState get state => _state;
+  TrialSessionMetadata? get metadata => _metadata;
+  List<TrialDerivedTimelineSample> get samples =>
+      List<TrialDerivedTimelineSample>.unmodifiable(_samples);
+  List<TrialAdaptationEvent> get adaptationEvents =>
+      List<TrialAdaptationEvent>.unmodifiable(_adaptationEvents);
+
+  Future<void> start({
+    required TrialParticipantRef participantRef,
+    required TrialSessionMetadata metadata,
+    required Directory baseDirectory,
+  }) async {
+    if (_state.phase == TrialRecordingPhase.recording) {
+      throw StateError('Trial recording is already active.');
+    }
+
+    try {
+      final TrialSessionFileLayout layout =
+          await _fileWriter.ensureSessionLayout(
+        baseDirectory: baseDirectory,
+        sessionId: metadata.sessionId,
+      );
+
+      await _fileWriter.writeJsonFile(
+        file: layout.participantRefJson,
+        json: participantRef.toJson(),
+      );
+      await _fileWriter.writeJsonFile(
+        file: layout.sessionMetadataJson,
+        json: metadata.toJson(),
+      );
+
+      await _fileWriter.writeCsvWithHeader(
+        file: layout.derivedTimelineCsv,
+        header: TrialDerivedTimelineSample.csvHeader,
+      );
+      await _fileWriter.writeCsvWithHeader(
+        file: layout.adaptationEventsCsv,
+        header: TrialAdaptationEvent.csvHeader,
+      );
+      await _fileWriter.writeRawPlaceholderHeaders(layout: layout);
+
+      _metadata = metadata;
+      _layout = layout;
+      _samples.clear();
+      _adaptationEvents.clear();
+      _state = TrialRecordingState(
+        phase: TrialRecordingPhase.recording,
+        sessionDirectoryPath: layout.sessionDirectory.path,
+        lastError: null,
+        sampleCount: 0,
+        adaptationEventCount: 0,
+        startedAtUtc: DateTime.now().toUtc(),
+        endedAtUtc: null,
+      );
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> addDerivedSample(TrialDerivedTimelineSample sample) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+
+    try {
+      _samples.add(sample);
+      await _fileWriter.appendCsvRow(
+        file: layout.derivedTimelineCsv,
+        row: sample.toCsvRow(),
+      );
+      _state = _state.copyWith(
+        sampleCount: _samples.length,
+        lastError: null,
+      );
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> addAdaptationEvent(TrialAdaptationEvent event) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+
+    try {
+      _adaptationEvents.add(event);
+      await _fileWriter.appendCsvRow(
+        file: layout.adaptationEventsCsv,
+        row: event.toCsvRow(),
+      );
+      _state = _state.copyWith(
+        adaptationEventCount: _adaptationEvents.length,
+        lastError: null,
+      );
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
+  Future<TrialSessionSummary> stopCompleted({TrialFeedback? feedback}) async {
+    _ensureRecording();
+    return _stopInternal(
+      phase: TrialRecordingPhase.completed,
+      earlyStop: false,
+      earlyStopReason: null,
+      feedback: feedback,
+    );
+  }
+
+  Future<TrialSessionSummary> stopEarly({
+    String? earlyStopReason,
+    TrialFeedback? feedback,
+  }) async {
+    _ensureRecording();
+    return _stopInternal(
+      phase: TrialRecordingPhase.earlyStopped,
+      earlyStop: true,
+      earlyStopReason: earlyStopReason,
+      feedback: feedback,
+    );
+  }
+
+  Future<void> abandon({String? reason}) async {
+    if (_state.phase != TrialRecordingPhase.recording) {
+      return;
+    }
+
+    _state = _state.copyWith(
+      phase: TrialRecordingPhase.abandoned,
+      lastError: reason,
+      endedAtUtc: DateTime.now().toUtc(),
+    );
+  }
+
+  Future<void> reset() async {
+    _metadata = null;
+    _layout = null;
+    _samples.clear();
+    _adaptationEvents.clear();
+    _state = const TrialRecordingState.idle();
+  }
+
+  Future<TrialSessionSummary> _stopInternal({
+    required TrialRecordingPhase phase,
+    required bool earlyStop,
+    required String? earlyStopReason,
+    TrialFeedback? feedback,
+  }) async {
+    final TrialSessionFileLayout layout = _requireLayout();
+    final TrialSessionMetadata currentMetadata = _requireMetadata().copyWith(
+      earlyStop: earlyStop,
+      earlyStopReason: earlyStopReason,
+    );
+
+    try {
+      await _fileWriter.writeJsonFile(
+        file: layout.sessionMetadataJson,
+        json: currentMetadata.toJson(),
+      );
+
+      final TrialSessionSummary summary = TrialSessionSummary.fromSamples(
+        metadata: currentMetadata,
+        samples: _samples,
+        adaptationEvents: _adaptationEvents,
+        feedback: feedback,
+      );
+
+      await _fileWriter.writeCsvWithHeader(
+        file: layout.summaryCsv,
+        header: TrialSessionSummary.csvHeader,
+      );
+      await _fileWriter.appendCsvRow(
+        file: layout.summaryCsv,
+        row: summary.toCsvRow(),
+      );
+
+      _metadata = currentMetadata;
+      _state = _state.copyWith(
+        phase: phase,
+        endedAtUtc: DateTime.now().toUtc(),
+        lastError: null,
+      );
+
+      return summary;
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
+  void _ensureRecording() {
+    if (_state.phase != TrialRecordingPhase.recording) {
+      throw StateError('Trial recording is not active.');
+    }
+  }
+
+  TrialSessionFileLayout _requireLayout() {
+    final TrialSessionFileLayout? layout = _layout;
+    if (layout == null) {
+      throw StateError('Session layout is not initialized.');
+    }
+    return layout;
+  }
+
+  TrialSessionMetadata _requireMetadata() {
+    final TrialSessionMetadata? metadata = _metadata;
+    if (metadata == null) {
+      throw StateError('Session metadata is not initialized.');
+    }
+    return metadata;
+  }
+}
