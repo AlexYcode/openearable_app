@@ -8,6 +8,8 @@ import 'trial_participant_ref.dart';
 import 'trial_recording_state.dart';
 import 'trial_session_metadata.dart';
 import 'trial_session_summary.dart';
+import 'ppg_filter.dart';
+import 'heart_rate_reading.dart';
 
 class TrialRecorderService {
   final TrialFileWriter _fileWriter;
@@ -134,6 +136,72 @@ class TrialRecorderService {
     }
   }
 
+  Future<void> addOpenEarableAccelerometerRawSample(
+    PpgMotionSample sample,
+  ) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+    await _appendRawSample(
+      fileName: 'openearable_accelerometer.csv',
+      layout: layout,
+      row: <Object?>[
+        DateTime.now().toUtc().toIso8601String(),
+        sample.timestamp,
+        sample.x,
+        sample.y,
+        sample.z,
+      ],
+    );
+  }
+
+  Future<void> addOpenEarableGyroscopeRawSample(PpgMotionSample sample) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+    await _appendRawSample(
+      fileName: 'openearable_gyroscope.csv',
+      layout: layout,
+      row: <Object?>[
+        DateTime.now().toUtc().toIso8601String(),
+        sample.timestamp,
+        sample.x,
+        sample.y,
+        sample.z,
+      ],
+    );
+  }
+
+  Future<void> addOpenEarablePpgRawSample(PpgOpticalSample sample) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+    await _appendRawSample(
+      fileName: 'openearable_ppg.csv',
+      layout: layout,
+      row: <Object?>[
+        DateTime.now().toUtc().toIso8601String(),
+        sample.timestamp,
+        sample.red,
+        sample.ir,
+        sample.green,
+        sample.ambient,
+      ],
+    );
+  }
+
+  Future<void> addPolarHrRawSample(HeartRateReading sample) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+    await _appendRawSample(
+      fileName: 'polar_hr_rr.csv',
+      layout: layout,
+      row: <Object?>[
+        DateTime.now().toUtc().toIso8601String(),
+        sample.sourceTimestamp,
+        sample.beatsPerMinute,
+        null,
+      ],
+    );
+  }
+
   Future<TrialSessionSummary> stopCompleted({TrialFeedback? feedback}) async {
     _ensureRecording();
     return _stopInternal(
@@ -249,5 +317,20 @@ class TrialRecorderService {
       throw StateError('Session metadata is not initialized.');
     }
     return metadata;
+  }
+
+  Future<void> _appendRawSample({
+    required String fileName,
+    required TrialSessionFileLayout layout,
+    required List<Object?> row,
+  }) async {
+    final File file =
+        File('${layout.rawDirectory.path}${Platform.pathSeparator}$fileName');
+    await _fileWriter.appendCsvRow(
+      file: file,
+      row: row
+          .map((value) => value == null ? '' : value.toString())
+          .toList(growable: false),
+    );
   }
 }
