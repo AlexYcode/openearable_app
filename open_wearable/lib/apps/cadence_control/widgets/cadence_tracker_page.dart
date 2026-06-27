@@ -46,6 +46,7 @@ class CadenceControlPage extends StatefulWidget {
   final Wearable? polarCompanionWearable;
   final Sensor? ppgSensor;
   final Sensor? accelerometerSensor;
+  final Sensor? gyroscopeSensor;
   final Sensor? opticalTemperatureSensor;
 
   const CadenceControlPage({
@@ -54,6 +55,7 @@ class CadenceControlPage extends StatefulWidget {
     this.polarCompanionWearable,
     this.ppgSensor,
     this.accelerometerSensor,
+    this.gyroscopeSensor,
     this.opticalTemperatureSensor,
   });
 
@@ -100,6 +102,15 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   int _trialSessionSequenceNumber = 1;
   TrialParticipantRef? _trialParticipantRef;
   TrialRecorderService? _trialRecorder;
+  Stream<PpgOpticalSample>? _trialOpenEarablePpgStream;
+  Stream<PpgMotionSample>? _trialOpenEarableAccelerometerStream;
+  Stream<PpgMotionSample>? _trialOpenEarableGyroscopeStream;
+  Stream<HeartRateReading>? _trialPolarHeartRateStream;
+  StreamSubscription<PpgOpticalSample>? _trialOpenEarablePpgSubscription;
+  StreamSubscription<PpgMotionSample>?
+      _trialOpenEarableAccelerometerSubscription;
+  StreamSubscription<PpgMotionSample>? _trialOpenEarableGyroscopeSubscription;
+  StreamSubscription<HeartRateReading>? _trialPolarHeartRateSubscription;
   final bool _trialRecordingEnabled = true;
   // Run session components (Cycle 5B)
   RunSessionController? _runSessionController;
@@ -223,6 +234,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       await _startTrialRecordingIfNeeded(snap);
     } catch (error) {
       debugPrint('[trial recording] start failed: $error');
+    }
+
+    try {
+      await _recordTrialTick(snap);
+    } catch (error) {
+      debugPrint('[trial recording] tick failed: $error');
     }
 
     // Reset adaptive controller when entering targetRun for the first time.
@@ -351,12 +368,13 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       debugPrint('[trial recording] tick failed: $error');
     }
 
-    if (snap.phase == RunSessionPhase.completed) {
+    if (snap.phase == RunSessionPhase.feedback) {
       try {
         await _stopTrialRecordingCompleted();
       } catch (error) {
         debugPrint('[trial recording] stop completed failed: $error');
       }
+      return;
     }
 
     if (snap.phase == RunSessionPhase.earlyStopped) {
@@ -438,7 +456,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _sensorConfigProvider = configProvider;
     final ppgSensor = widget.ppgSensor;
     final accelerometerSensor = widget.accelerometerSensor;
+    final gyroscopeSensor = widget.gyroscopeSensor;
     final opticalTemperatureSensor = widget.opticalTemperatureSensor;
+    _trialOpenEarablePpgStream = null;
+    _trialOpenEarableAccelerometerStream = null;
+    _trialOpenEarableGyroscopeStream = null;
+    _trialPolarHeartRateStream = null;
 
     // If no PPG sensor, we can only display HR data (no cadence, no PPG signal)
     if (ppgSensor == null) {
@@ -450,6 +473,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       if (widget.polarCompanionWearable != null) {
         polarHrReadingStream =
             _buildPolarHeartRateStream(widget.polarCompanionWearable!);
+        _trialPolarHeartRateStream = polarHrReadingStream;
         dualHrService = DualHrService(
           openEarableHrStream:
               Stream.empty(), // No OpenEarable HR in Polar-only mode
@@ -481,6 +505,14 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         targetFrequencyHz: 50,
       );
     }
+    if (gyroscopeSensor != null) {
+      _configureSensorForStreaming(
+        gyroscopeSensor,
+        configProvider,
+        fallbackFrequency: 50.0,
+        targetFrequencyHz: 50,
+      );
+    }
     if (opticalTemperatureSensor != null) {
       _configureSensorForStreaming(
         opticalTemperatureSensor,
@@ -501,6 +533,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         .where((sample) => sample != null)
         .cast<PpgOpticalSample>()
         .asBroadcastStream();
+    _trialOpenEarablePpgStream = ppgStream;
 
     Stream<PpgMotionSample>? accelerometerMotionStream;
     if (accelerometerSensor != null) {
@@ -519,6 +552,27 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           .where((sample) => sample != null)
           .cast<PpgMotionSample>()
           .asBroadcastStream();
+      _trialOpenEarableAccelerometerStream = accelerometerMotionStream;
+    }
+
+    Stream<PpgMotionSample>? gyroscopeMotionStream;
+    if (gyroscopeSensor != null) {
+      gyroscopeMotionStream = gyroscopeSensor.sensorStream
+          .map<PpgMotionSample?>((data) {
+            final values = _sensorValuesAsDoubles(data);
+            if (values == null) {
+              return null;
+            }
+            return _extractImuMotionSample(
+              gyroscopeSensor,
+              data,
+              values,
+            );
+          })
+          .where((sample) => sample != null)
+          .cast<PpgMotionSample>()
+          .asBroadcastStream();
+      _trialOpenEarableGyroscopeStream = gyroscopeMotionStream;
     }
 
     _cadenceReadingController = null;
@@ -603,6 +657,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       // Wire the real Polar H10 HeartRateSensor stream
       polarHrReadingStream =
           _buildPolarHeartRateStream(widget.polarCompanionWearable!);
+      _trialPolarHeartRateStream = polarHrReadingStream;
 
       dualHrService = DualHrService(
         openEarableHrStream: openEarableHrReadingStream,
@@ -626,6 +681,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _trialRecorder = null;
     _lastRecordedEpochSecond = null;
     _lastAdaptivePhase = null;
+    _cancelTrialRawSubscriptions();
     if (recorder != null) {
       unawaited(recorder.reset());
     }
@@ -857,6 +913,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _trialRecorder = recorder;
     _trialSessionSequenceNumber += 1;
     _lastRecordedEpochSecond = null;
+    _startTrialRawSubscriptions(recorder);
     if (mounted) {
       setState(() {});
     }
@@ -869,6 +926,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final recorder = _trialRecorder;
     if (recorder == null ||
         recorder.state.phase != TrialRecordingPhase.recording) {
+      return;
+    }
+    if (snap.phase != RunSessionPhase.warmup &&
+        snap.phase != RunSessionPhase.targetRun &&
+        snap.phase != RunSessionPhase.cooldown) {
       return;
     }
 
@@ -899,6 +961,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       return;
     }
     await recorder.stopCompleted();
+    _cancelTrialRawSubscriptions();
     if (mounted) {
       setState(() {});
     }
@@ -911,8 +974,112 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       return;
     }
     await recorder.stopEarly(earlyStopReason: reason);
+    _cancelTrialRawSubscriptions();
     if (mounted) {
       setState(() {});
+    }
+  }
+
+  void _startTrialRawSubscriptions(TrialRecorderService recorder) {
+    _cancelTrialRawSubscriptions();
+
+    final ppgStream = _trialOpenEarablePpgStream;
+    if (ppgStream != null) {
+      _trialOpenEarablePpgSubscription = ppgStream.listen((sample) {
+        if (_trialRecorder != recorder ||
+            recorder.state.phase != TrialRecordingPhase.recording) {
+          return;
+        }
+        unawaited(_writeOpenEarablePpgRawSample(recorder, sample));
+      });
+    }
+
+    final accelStream = _trialOpenEarableAccelerometerStream;
+    if (accelStream != null) {
+      _trialOpenEarableAccelerometerSubscription = accelStream.listen((sample) {
+        if (_trialRecorder != recorder ||
+            recorder.state.phase != TrialRecordingPhase.recording) {
+          return;
+        }
+        unawaited(_writeOpenEarableAccelerometerRawSample(recorder, sample));
+      });
+    }
+
+    final gyroStream = _trialOpenEarableGyroscopeStream;
+    if (gyroStream != null) {
+      _trialOpenEarableGyroscopeSubscription = gyroStream.listen((sample) {
+        if (_trialRecorder != recorder ||
+            recorder.state.phase != TrialRecordingPhase.recording) {
+          return;
+        }
+        unawaited(_writeOpenEarableGyroscopeRawSample(recorder, sample));
+      });
+    }
+
+    final polarStream = _trialPolarHeartRateStream;
+    if (polarStream != null) {
+      _trialPolarHeartRateSubscription = polarStream.listen((sample) {
+        if (_trialRecorder != recorder ||
+            recorder.state.phase != TrialRecordingPhase.recording) {
+          return;
+        }
+        unawaited(_writePolarHeartRateRawSample(recorder, sample));
+      });
+    }
+  }
+
+  void _cancelTrialRawSubscriptions() {
+    unawaited(_trialOpenEarablePpgSubscription?.cancel());
+    unawaited(_trialOpenEarableAccelerometerSubscription?.cancel());
+    unawaited(_trialOpenEarableGyroscopeSubscription?.cancel());
+    unawaited(_trialPolarHeartRateSubscription?.cancel());
+    _trialOpenEarablePpgSubscription = null;
+    _trialOpenEarableAccelerometerSubscription = null;
+    _trialOpenEarableGyroscopeSubscription = null;
+    _trialPolarHeartRateSubscription = null;
+  }
+
+  Future<void> _writeOpenEarablePpgRawSample(
+    TrialRecorderService recorder,
+    PpgOpticalSample sample,
+  ) async {
+    try {
+      await recorder.addOpenEarablePpgRawSample(sample);
+    } catch (error) {
+      debugPrint('[trial raw] openearable ppg failed: $error');
+    }
+  }
+
+  Future<void> _writeOpenEarableAccelerometerRawSample(
+    TrialRecorderService recorder,
+    PpgMotionSample sample,
+  ) async {
+    try {
+      await recorder.addOpenEarableAccelerometerRawSample(sample);
+    } catch (error) {
+      debugPrint('[trial raw] openearable accelerometer failed: $error');
+    }
+  }
+
+  Future<void> _writeOpenEarableGyroscopeRawSample(
+    TrialRecorderService recorder,
+    PpgMotionSample sample,
+  ) async {
+    try {
+      await recorder.addOpenEarableGyroscopeRawSample(sample);
+    } catch (error) {
+      debugPrint('[trial raw] openearable gyroscope failed: $error');
+    }
+  }
+
+  Future<void> _writePolarHeartRateRawSample(
+    TrialRecorderService recorder,
+    HeartRateReading sample,
+  ) async {
+    try {
+      await recorder.addPolarHrRawSample(sample);
+    } catch (error) {
+      debugPrint('[trial raw] polar hr failed: $error');
     }
   }
 
@@ -933,6 +1100,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _ppgFilter?.dispose();
     _runSessionTicker?.cancel();
     _runSessionController?.dispose();
+    _cancelTrialRawSubscriptions();
     unawaited(_selectedHrSubscription?.cancel());
     unawaited(_cadenceSubscription?.cancel());
     unawaited(_runSessionStateSub?.cancel());

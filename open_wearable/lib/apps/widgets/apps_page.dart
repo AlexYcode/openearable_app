@@ -302,6 +302,7 @@ final List<AppInfo> _apps = [
         Wearable? primaryWearable;
         Sensor? ppgSensor;
         Sensor? accelerometerSensor;
+        Sensor? gyroscopeSensor;
         Sensor? opticalTemperatureSensor;
 
         bool trySetPrimaryWearable(Wearable wearableCandidate) {
@@ -326,6 +327,7 @@ final List<AppInfo> _apps = [
           }
 
           Sensor? accelerometerCandidate;
+          Sensor? gyroscopeCandidate;
           for (final sensor in sensors) {
             final text =
                 '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
@@ -334,10 +336,19 @@ final List<AppInfo> _apps = [
               break;
             }
           }
+          for (final sensor in sensors) {
+            final text =
+                '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+            if (text.contains('gyroscope') || text.contains('gyro')) {
+              gyroscopeCandidate = sensor;
+              break;
+            }
+          }
 
           primaryWearable = wearableCandidate;
           ppgSensor = ppgCandidate;
           accelerometerSensor = accelerometerCandidate;
+          gyroscopeSensor = gyroscopeCandidate;
           opticalTemperatureSensor = _findOpticalTemperatureSensor(sensors);
           return true;
         }
@@ -361,6 +372,7 @@ final List<AppInfo> _apps = [
             primaryWearable = selectedWearable;
             ppgSensor = null;
             accelerometerSensor = null;
+            gyroscopeSensor = null;
             opticalTemperatureSensor = null;
           } else {
             for (final wearable in compatibleWearables) {
@@ -369,6 +381,7 @@ final List<AppInfo> _apps = [
                 primaryWearable = wearable;
                 ppgSensor = null;
                 accelerometerSensor = null;
+                gyroscopeSensor = null;
                 opticalTemperatureSensor = null;
                 break;
               }
@@ -407,6 +420,7 @@ final List<AppInfo> _apps = [
           wearable: primaryWearable!,
           ppgSensor: ppgSensor,
           accelerometerSensor: accelerometerSensor,
+          gyroscopeSensor: gyroscopeSensor,
           opticalTemperatureSensor: opticalTemperatureSensor,
           polarCompanionWearable: polarCompanionWearable,
         );

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_sample.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
+import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
+import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_participant_ref.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recorder_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
@@ -231,6 +233,68 @@ void main() {
       expect(summary.earlyStop, isTrue);
       expect(summary.earlyStopReason, 'user_stop');
       expect(service.state.phase, TrialRecordingPhase.earlyStopped);
+    });
+
+    test('writes raw sensor rows', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      await service.addOpenEarablePpgRawSample(
+        const PpgOpticalSample(
+          timestamp: 123,
+          red: 1,
+          ir: 2,
+          green: 3,
+          ambient: 4,
+        ),
+      );
+      await service.addOpenEarableAccelerometerRawSample(
+        const PpgMotionSample(
+          timestamp: 456,
+          x: 5,
+          y: 6,
+          z: 7,
+        ),
+      );
+      await service.addOpenEarableGyroscopeRawSample(
+        const PpgMotionSample(
+          timestamp: 654,
+          x: 8,
+          y: 9,
+          z: 10,
+        ),
+      );
+      await service.addPolarHrRawSample(
+        HeartRateReading(
+          beatsPerMinute: 171,
+          sourceTimestamp: 789,
+          receivedAt: DateTime.utc(2026, 6, 25, 10, 0),
+          isFresh: true,
+          isHighQuality: true,
+        ),
+      );
+
+      final sessionDir = Directory(service.state.sessionDirectoryPath!);
+      final ppgLines = await File(
+        '${sessionDir.path}${Platform.pathSeparator}raw${Platform.pathSeparator}openearable_ppg.csv',
+      ).readAsLines();
+      final accelLines = await File(
+        '${sessionDir.path}${Platform.pathSeparator}raw${Platform.pathSeparator}openearable_accelerometer.csv',
+      ).readAsLines();
+      final gyroLines = await File(
+        '${sessionDir.path}${Platform.pathSeparator}raw${Platform.pathSeparator}openearable_gyroscope.csv',
+      ).readAsLines();
+      final polarLines = await File(
+        '${sessionDir.path}${Platform.pathSeparator}raw${Platform.pathSeparator}polar_hr_rr.csv',
+      ).readAsLines();
+
+      expect(ppgLines.length, 2);
+      expect(accelLines.length, 2);
+      expect(gyroLines.length, 2);
+      expect(polarLines.length, 2);
     });
 
     test('session folder name does not include sensitive labels', () async {
