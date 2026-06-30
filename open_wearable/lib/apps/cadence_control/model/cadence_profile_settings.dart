@@ -1,3 +1,6 @@
+import 'trial_external_questionnaire_status.dart';
+import 'trial_external_questionnaire_config.dart';
+import 'trial_feedback_mode.dart';
 import 'run_session_config.dart';
 import 'adaptive_tempo_config.dart';
 import 'controller_hr_source_priority.dart';
@@ -76,6 +79,9 @@ class CadenceProfileSettings {
   final bool sessionAdaptDuringCooldown;
   final ControllerHrSourcePriority controllerHrSourcePriority;
   final CadenceRecordingFileLocation recordingFileLocation;
+  final TrialFeedbackMode feedbackMode;
+  final TrialExternalQuestionnaireConfig externalQuestionnaireConfig;
+  final bool interviewAudioEnabled;
   final int sessionWarmupDurationSeconds;
   final int sessionTargetRunDurationSeconds;
   final int sessionCooldownGuidanceSeconds;
@@ -110,6 +116,12 @@ class CadenceProfileSettings {
     this.sessionAdaptDuringCooldown = false,
     this.controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
     this.recordingFileLocation = CadenceRecordingFileLocation.platformDefault,
+    this.feedbackMode = TrialFeedbackMode.inApp,
+    this.externalQuestionnaireConfig =
+        const TrialExternalQuestionnaireConfig(
+      provider: ExternalQuestionnaireProvider.none,
+    ),
+    this.interviewAudioEnabled = false,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
@@ -137,7 +149,12 @@ class CadenceProfileSettings {
         showAdaptiveDebug = false,
         sessionAdaptDuringCooldown = false,
         controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
-        recordingFileLocation = CadenceRecordingFileLocation.platformDefault;
+        recordingFileLocation = CadenceRecordingFileLocation.platformDefault,
+        feedbackMode = TrialFeedbackMode.inApp,
+        externalQuestionnaireConfig = const TrialExternalQuestionnaireConfig(
+          provider: ExternalQuestionnaireProvider.none,
+        ),
+        interviewAudioEnabled = false;
 
   static const List<int> allowedWarmupOptionsSeconds = <int>[
     120,
@@ -214,6 +231,9 @@ class CadenceProfileSettings {
     Object? sessionAdaptDuringCooldown = _unset,
     Object? controllerHrSourcePriority = _unset,
     Object? recordingFileLocation = _unset,
+    Object? feedbackMode = _unset,
+    Object? externalQuestionnaireConfig = _unset,
+    Object? interviewAudioEnabled = _unset,
   }) {
     return CadenceProfileSettings(
       participantId: participantId == _unset
@@ -289,6 +309,14 @@ class CadenceProfileSettings {
       recordingFileLocation: recordingFileLocation == _unset
           ? this.recordingFileLocation
           : recordingFileLocation as CadenceRecordingFileLocation,
+      feedbackMode:
+          feedbackMode == _unset ? this.feedbackMode : feedbackMode as TrialFeedbackMode,
+      externalQuestionnaireConfig: externalQuestionnaireConfig == _unset
+          ? this.externalQuestionnaireConfig
+          : externalQuestionnaireConfig as TrialExternalQuestionnaireConfig,
+      interviewAudioEnabled: interviewAudioEnabled == _unset
+          ? this.interviewAudioEnabled
+          : interviewAudioEnabled as bool,
     );
   }
 

@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../model/run_session_config.dart';
 import '../model/run_session_controller.dart';
 import '../model/session_cue_service.dart';
 import '../model/cadence_profile_settings.dart';
 import '../model/heart_rate_zone.dart';
+import '../model/trial_external_questionnaire_status.dart';
+import '../model/trial_feedback.dart';
+import '../model/trial_feedback_mode.dart';
 
 class RunSessionCard extends StatefulWidget {
   final RunSessionController controller;
@@ -15,6 +19,12 @@ class RunSessionCard extends StatefulWidget {
   final CadenceProfileSettings profileSettings;
   final bool debugMode;
   final VoidCallback? onNewSession;
+  final String? externalQuestionnaireUrl;
+  final TrialExternalQuestionnaireStatus? externalQuestionnaireStatus;
+  final Future<void> Function()? onOpenExternalQuestionnaire;
+  final Future<void> Function()? onMarkExternalQuestionnaireCompleted;
+  final Future<void> Function()? onSkipExternalQuestionnaire;
+  final Future<void> Function(TrialFeedback? feedback)? onCompleteSession;
 
   const RunSessionCard({
     super.key,
@@ -24,6 +34,12 @@ class RunSessionCard extends StatefulWidget {
     required this.profileSettings,
     this.debugMode = false,
     this.onNewSession,
+    this.externalQuestionnaireUrl,
+    this.externalQuestionnaireStatus,
+    this.onOpenExternalQuestionnaire,
+    this.onMarkExternalQuestionnaireCompleted,
+    this.onSkipExternalQuestionnaire,
+    this.onCompleteSession,
   });
 
   @override
@@ -34,6 +50,12 @@ class _RunSessionCardState extends State<RunSessionCard> {
   late StreamSubscription<RunSessionStateSnapshot> _sub;
   RunSessionStateSnapshot? _last;
   RunSessionPhase? _lastPhaseEndCuePhase;
+  final TextEditingController _feedbackTextController =
+      TextEditingController();
+  int? _feelingScale;
+  int? _feltArousalScale;
+  double? _rpeCr10;
+  bool _completingSession = false;
 
   @override
   void initState() {
@@ -45,7 +67,186 @@ class _RunSessionCardState extends State<RunSessionCard> {
   @override
   void dispose() {
     _sub.cancel();
+    _feedbackTextController.dispose();
     super.dispose();
+  }
+
+  bool get _inAppFeedbackEnabled =>
+      widget.profileSettings.feedbackMode == TrialFeedbackMode.inApp ||
+      widget.profileSettings.feedbackMode ==
+          TrialFeedbackMode.inAppAndExternal;
+
+  bool get _externalFeedbackEnabled =>
+      widget.profileSettings.feedbackMode ==
+          TrialFeedbackMode.externalQuestionnaire ||
+      widget.profileSettings.feedbackMode ==
+          TrialFeedbackMode.inAppAndExternal;
+
+  TrialFeedback? _buildFeedback() {
+    final String text = _feedbackTextController.text.trim();
+    if (_feelingScale == null &&
+        _feltArousalScale == null &&
+        _rpeCr10 == null &&
+        text.isEmpty) {
+      return null;
+    }
+    return TrialFeedback(
+      timestampUtc: DateTime.now().toUtc(),
+      feelingScale: _feelingScale,
+      feltArousalScale: _feltArousalScale,
+      rpeCr10: _rpeCr10,
+      feedbackText: text.isEmpty ? null : text,
+    );
+  }
+
+  Future<void> _completeSession() async {
+    if (_completingSession) {
+      return;
+    }
+    setState(() => _completingSession = true);
+    try {
+      final callback = widget.onCompleteSession;
+      if (callback != null) {
+        await callback(_inAppFeedbackEnabled ? _buildFeedback() : null);
+      } else {
+        widget.controller.completeSession();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _completingSession = false);
+      }
+    }
+  }
+
+  Future<void> _copyQuestionnaireUrl() async {
+    final url = widget.externalQuestionnaireUrl;
+    if (url == null || url.isEmpty) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: url));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Questionnaire URL copied.')),
+      );
+    }
+  }
+
+  Widget _buildFeedbackControls(BuildContext context) {
+    final status = widget.externalQuestionnaireStatus;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 24),
+        if (widget.profileSettings.feedbackMode ==
+            TrialFeedbackMode.disabled)
+          const Text('Feedback disabled for this session'),
+        if (_inAppFeedbackEnabled) ...[
+          Text(
+            'In-app feedback',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int?>(
+            initialValue: _feelingScale,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Feeling scale',
+            ),
+            items: List<DropdownMenuItem<int?>>.generate(
+              11,
+              (index) => DropdownMenuItem<int?>(
+                value: index - 5,
+                child: Text('${index - 5}'),
+              ),
+            ),
+            onChanged: (value) => setState(() => _feelingScale = value),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int?>(
+            initialValue: _feltArousalScale,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Felt arousal 1-6',
+            ),
+            items: List<DropdownMenuItem<int?>>.generate(
+              6,
+              (index) => DropdownMenuItem<int?>(
+                value: index + 1,
+                child: Text('${index + 1}'),
+              ),
+            ),
+            onChanged: (value) => setState(() => _feltArousalScale = value),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<double?>(
+            initialValue: _rpeCr10,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'RPE CR10',
+              // labelText: 'Borg RPE',
+            ),
+            items: List<DropdownMenuItem<double?>>.generate(
+              10,
+              (index) => DropdownMenuItem<double?>(
+                value: index + 1,
+                child: Text((index + 1).toString()),
+              ),
+            ),
+            onChanged: (value) => setState(() => _rpeCr10 = value),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _feedbackTextController,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Feedback text',
+            ),
+          ),
+        ],
+        if (_externalFeedbackEnabled) ...[
+          if (_inAppFeedbackEnabled) const SizedBox(height: 16),
+          Text(
+            'External questionnaire',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 6),
+          SelectableText(
+            widget.externalQuestionnaireUrl ?? 'Questionnaire URL unavailable',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonal(
+                onPressed: widget.externalQuestionnaireUrl == null
+                    ? null
+                    : widget.onOpenExternalQuestionnaire,
+                child: const Text('Open questionnaire'),
+              ),
+              OutlinedButton(
+                onPressed: widget.externalQuestionnaireUrl == null
+                    ? null
+                    : _copyQuestionnaireUrl,
+                child: const Text('Copy URL'),
+              ),
+              OutlinedButton(
+                onPressed: widget.onMarkExternalQuestionnaireCompleted,
+                child: const Text('Mark completed'),
+              ),
+              TextButton(
+                onPressed: widget.onSkipExternalQuestionnaire,
+                child: const Text('Skip'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text('Status: ${status?.status.serializedLabel ?? 'not_configured'}'),
+        ],
+        const SizedBox(height: 12),
+      ],
+    );
   }
 
   @override
@@ -56,6 +257,10 @@ class _RunSessionCardState extends State<RunSessionCard> {
       _sub.cancel();
       _lastPhaseEndCuePhase = null;
       _last = widget.controller.state;
+      _feelingScale = null;
+      _feltArousalScale = null;
+      _rpeCr10 = null;
+      _feedbackTextController.clear();
       _sub = widget.controller.stateStream.listen(_onSnapshot);
       setState(() {});
     }
@@ -291,6 +496,8 @@ class _RunSessionCardState extends State<RunSessionCard> {
               ],
             ),
             const SizedBox(height: 8),
+            if (snap.phase == RunSessionPhase.feedback)
+              _buildFeedbackControls(context),
             Wrap(
               spacing: 8,
               children: [
@@ -303,8 +510,10 @@ class _RunSessionCardState extends State<RunSessionCard> {
                   ),
                 if (snap.phase == RunSessionPhase.feedback)
                   FilledButton(
-                    onPressed: () => widget.controller.completeSession(),
-                    child: const Text('Complete Session'),
+                    onPressed: _completingSession ? null : _completeSession,
+                    child: Text(
+                      _completingSession ? 'Completing...' : 'Complete Session',
+                    ),
                   ),
                 if (snap.phase == RunSessionPhase.completed ||
                     snap.phase == RunSessionPhase.earlyStopped)

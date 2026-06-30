@@ -1,3 +1,8 @@
+import 'trial_external_questionnaire_config.dart';
+import 'trial_external_questionnaire_status.dart';
+import 'trial_feedback_mode.dart';
+import 'trial_interview_audio_metadata.dart';
+
 class TrialSessionMetadata {
   static const Object _unset = Object();
 
@@ -23,6 +28,11 @@ class TrialSessionMetadata {
   final int? warmupDuration;
   final int? targetDuration;
   final int? cooldownDuration;
+  final TrialFeedbackMode? feedbackModeSnapshot;
+  final TrialExternalQuestionnaireConfig? externalQuestionnaireConfigSnapshot;
+  final TrialExternalQuestionnaireStatus? externalQuestionnaireStatus;
+  final bool? interviewAudioEnabled;
+  final TrialInterviewAudioMetadata? interviewAudioMetadata;
   final Map<String, dynamic>? controllerSettingsSnapshot;
   final Map<String, dynamic>? audioSettingsSnapshot;
   final List<String>? deviceIdsPseudonymized;
@@ -57,6 +67,11 @@ class TrialSessionMetadata {
     this.warmupDuration,
     this.targetDuration,
     this.cooldownDuration,
+    this.feedbackModeSnapshot,
+    this.externalQuestionnaireConfigSnapshot,
+    this.externalQuestionnaireStatus,
+    this.interviewAudioEnabled,
+    this.interviewAudioMetadata,
     this.controllerSettingsSnapshot,
     this.audioSettingsSnapshot,
     this.deviceIdsPseudonymized,
@@ -92,6 +107,11 @@ class TrialSessionMetadata {
     Object? warmupDuration = _unset,
     Object? targetDuration = _unset,
     Object? cooldownDuration = _unset,
+    Object? feedbackModeSnapshot = _unset,
+    Object? externalQuestionnaireConfigSnapshot = _unset,
+    Object? externalQuestionnaireStatus = _unset,
+    Object? interviewAudioEnabled = _unset,
+    Object? interviewAudioMetadata = _unset,
     Object? controllerSettingsSnapshot = _unset,
     Object? audioSettingsSnapshot = _unset,
     Object? deviceIdsPseudonymized = _unset,
@@ -154,6 +174,23 @@ class TrialSessionMetadata {
       cooldownDuration: cooldownDuration == _unset
           ? this.cooldownDuration
           : cooldownDuration as int?,
+      feedbackModeSnapshot: feedbackModeSnapshot == _unset
+          ? this.feedbackModeSnapshot
+          : feedbackModeSnapshot as TrialFeedbackMode?,
+      externalQuestionnaireConfigSnapshot:
+          externalQuestionnaireConfigSnapshot == _unset
+              ? this.externalQuestionnaireConfigSnapshot
+              : externalQuestionnaireConfigSnapshot
+                  as TrialExternalQuestionnaireConfig?,
+      externalQuestionnaireStatus: externalQuestionnaireStatus == _unset
+          ? this.externalQuestionnaireStatus
+          : externalQuestionnaireStatus as TrialExternalQuestionnaireStatus?,
+      interviewAudioEnabled: interviewAudioEnabled == _unset
+          ? this.interviewAudioEnabled
+          : interviewAudioEnabled as bool?,
+      interviewAudioMetadata: interviewAudioMetadata == _unset
+          ? this.interviewAudioMetadata
+          : interviewAudioMetadata as TrialInterviewAudioMetadata?,
       controllerSettingsSnapshot: controllerSettingsSnapshot == _unset
           ? this.controllerSettingsSnapshot
           : controllerSettingsSnapshot as Map<String, dynamic>?,
@@ -207,6 +244,12 @@ class TrialSessionMetadata {
       'warmup_duration': warmupDuration,
       'target_duration': targetDuration,
       'cooldown_duration': cooldownDuration,
+      'feedback_mode_snapshot': feedbackModeSnapshot?.serializedLabel,
+      'external_questionnaire_config_snapshot':
+          externalQuestionnaireConfigSnapshot?.toSafeJson(),
+      'external_questionnaire_status': externalQuestionnaireStatus?.toJson(),
+      'interview_audio_enabled': interviewAudioEnabled,
+      'interview_audio_metadata': interviewAudioMetadata?.toJson(),
       'controller_settings_snapshot': controllerSettingsSnapshot,
       'audio_settings_snapshot': audioSettingsSnapshot,
       'device_ids_pseudonymized': deviceIdsPseudonymized,
@@ -245,6 +288,20 @@ class TrialSessionMetadata {
       warmupDuration: _toInt(json['warmup_duration']),
       targetDuration: _toInt(json['target_duration']),
       cooldownDuration: _toInt(json['cooldown_duration']),
+      feedbackModeSnapshot: TrialFeedbackModeSerialization.fromSerializedLabel(
+        json['feedback_mode_snapshot'],
+      ),
+      externalQuestionnaireConfigSnapshot:
+          _toExternalQuestionnaireConfig(
+        json['external_questionnaire_config_snapshot'],
+      ),
+      externalQuestionnaireStatus: _toExternalQuestionnaireStatus(
+        json['external_questionnaire_status'],
+      ),
+      interviewAudioEnabled: json['interview_audio_enabled'] as bool?,
+      interviewAudioMetadata: _toInterviewAudioMetadata(
+        json['interview_audio_metadata'],
+      ),
       controllerSettingsSnapshot: _toMap(json['controller_settings_snapshot']),
       audioSettingsSnapshot: _toMap(json['audio_settings_snapshot']),
       deviceIdsPseudonymized: _toStringList(json['device_ids_pseudonymized']),
@@ -285,6 +342,54 @@ class TrialSessionMetadata {
       return value.map((dynamic key, dynamic mapValue) {
         return MapEntry(key.toString(), mapValue);
       });
+    }
+    return null;
+  }
+
+  static TrialExternalQuestionnaireConfig? _toExternalQuestionnaireConfig(
+    Object? value,
+  ) {
+    if (value is Map<String, dynamic>) {
+      return TrialExternalQuestionnaireConfig.fromJson(value);
+    }
+    if (value is Map) {
+      return TrialExternalQuestionnaireConfig.fromJson(
+        value.map((dynamic key, dynamic mapValue) {
+          return MapEntry(key.toString(), mapValue);
+        }),
+      );
+    }
+    return null;
+  }
+
+  static TrialInterviewAudioMetadata? _toInterviewAudioMetadata(
+    Object? value,
+  ) {
+    if (value is Map<String, dynamic>) {
+      return TrialInterviewAudioMetadata.fromJson(value);
+    }
+    if (value is Map) {
+      return TrialInterviewAudioMetadata.fromJson(
+        value.map((dynamic key, dynamic mapValue) {
+          return MapEntry(key.toString(), mapValue);
+        }),
+      );
+    }
+    return null;
+  }
+
+  static TrialExternalQuestionnaireStatus? _toExternalQuestionnaireStatus(
+    Object? value,
+  ) {
+    if (value is Map<String, dynamic>) {
+      return TrialExternalQuestionnaireStatus.fromJson(value);
+    }
+    if (value is Map) {
+      return TrialExternalQuestionnaireStatus.fromJson(
+        value.map((dynamic key, dynamic mapValue) {
+          return MapEntry(key.toString(), mapValue);
+        }),
+      );
     }
     return null;
   }

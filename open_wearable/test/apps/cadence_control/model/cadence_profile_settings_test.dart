@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_feedback_mode.dart';
 
 void main() {
   test('Tanaka fallback age 30 gives 187 BPM estimated HRmax', () {
@@ -50,6 +52,19 @@ void main() {
       settings.recordingFileLocation.serializedLabel,
       'platform_default',
     );
+  });
+
+  test('default feedback mode is in app and feedback extras are disabled', () {
+    const settings = CadenceProfileSettings(
+      age: 30,
+      gender: AthleteGender.other,
+    );
+
+    expect(settings.feedbackMode, TrialFeedbackMode.inApp);
+    expect(settings.feedbackMode.serializedLabel, 'in_app');
+    expect(settings.externalQuestionnaireConfig.provider,
+        ExternalQuestionnaireProvider.none,);
+    expect(settings.interviewAudioEnabled, false);
   });
 
   test('manual target BPM override is preserved', () {

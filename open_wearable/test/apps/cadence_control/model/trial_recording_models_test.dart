@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_csv_utils.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_sample.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_interview_audio_metadata.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_participant_ref.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_session_id.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_session_metadata.dart';
@@ -89,6 +92,47 @@ void main() {
         musicHelpfulnessLikert: 5,
       );
 
+      final questionnaireConfig = TrialExternalQuestionnaireConfig(
+        provider: ExternalQuestionnaireProvider.sosciSurvey,
+        baseUrl: 'https://survey.example.test',
+        questionnaireId: 'cycle7',
+        languageCode: 'de',
+        useAccessCode: true,
+        accessCode: 'ACCESS-123',
+        includeParticipantId: true,
+        includeSessionId: true,
+        includeCondition: true,
+        includeSessionSequence: true,
+        customQueryParameters: <String, String>{'u_device': 'openwearable'},
+      );
+
+      final questionnaireStatus = TrialExternalQuestionnaireStatus(
+        provider: ExternalQuestionnaireProvider.sosciSurvey,
+        generatedUrl:
+            'https://survey.example.test/cycle7?r=S1&u_participant_id=P0007',
+        openedAtUtc: DateTime.utc(2026, 6, 1, 12, 5),
+        externalReference: 'ref-123',
+        externalInterviewToken: 'token-456',
+        status: ExternalQuestionnaireStatusValue.opened,
+      );
+
+      final interviewAudio = TrialInterviewAudioMetadata(
+        enabled: true,
+        consentConfirmed: true,
+        recordingStartedAtUtc: DateTime.utc(2026, 6, 1, 12, 31),
+        recordingStoppedAtUtc: DateTime.utc(2026, 6, 1, 12, 32),
+        durationMs: 60000,
+        requestedFormat: 'mp3',
+        actualFormat: 'm4a',
+        relativePath: 'interview/interview_001.m4a',
+        fileName: 'interview_001.m4a',
+        mimeType: 'audio/mp4',
+        sampleRateHz: 48000,
+        bitRate: 128000,
+        recorderBackend: 'flutter_sound',
+        status: TrialInterviewAudioStatus.saved,
+      );
+
       final summary = TrialSessionSummary(
         participantId: 'P0007',
         sessionId: 'S1',
@@ -120,6 +164,22 @@ void main() {
       expect(
         TrialFeedback.fromJson(feedback.toJson()).rpeCr10,
         feedback.rpeCr10,
+      );
+      expect(
+        TrialExternalQuestionnaireConfig.fromJson(
+          questionnaireConfig.toJson(),
+        ).accessCode,
+        questionnaireConfig.accessCode,
+      );
+      expect(
+        TrialExternalQuestionnaireStatus.fromJson(
+          questionnaireStatus.toJson(),
+        ).externalReference,
+        questionnaireStatus.externalReference,
+      );
+      expect(
+        TrialInterviewAudioMetadata.fromJson(interviewAudio.toJson()).fileName,
+        interviewAudio.fileName,
       );
       expect(
         TrialSessionSummary.fromJson(summary.toJson()).totalTimeInZone,
@@ -243,6 +303,13 @@ void main() {
         'motivation_likert',
         'enjoyment_likert',
         'feedback_text',
+        'feedback_source',
+        'feedback_completed',
+        'external_questionnaire_status',
+        'interview_audio_recorded',
+        'interview_audio_relative_path',
+        'interview_audio_duration_ms',
+        'interview_audio_format',
       ];
       expect(TrialSessionSummary.csvHeader, expected);
     });
