@@ -102,7 +102,6 @@ class TrialFileWriter {
   Future<void> writeRawPlaceholderHeaders({
     required TrialSessionFileLayout layout,
   }) async {
-    // TODO(cycle7): wire real raw sensor streams to these files.
     await _writeRawHeader(
       file: File(
           '${layout.rawDirectory.path}${Platform.pathSeparator}openearable_accelerometer.csv'),

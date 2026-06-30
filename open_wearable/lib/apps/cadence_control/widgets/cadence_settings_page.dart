@@ -5,6 +5,9 @@ import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 import 'package:open_wearable/apps/cadence_control/model/adaptive_tempo_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/controller_hr_source_priority.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_feedback_mode.dart';
 
 class CadenceSettingsPage extends StatefulWidget {
   final CadenceProfileSettings initialSettings;
@@ -46,6 +49,16 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late bool _adaptDuringCooldown;
   late ControllerHrSourcePriority _controllerPriority;
   late CadenceRecordingFileLocation _recordingFileLocation;
+  late TrialFeedbackMode _feedbackMode;
+  late ExternalQuestionnaireProvider _questionnaireProvider;
+  late final TextEditingController _questionnaireBaseUrlController;
+  late final TextEditingController _questionnaireIdController;
+  late final TextEditingController _questionnaireLanguageController;
+  late bool _includeQuestionnaireParticipantId;
+  late bool _includeQuestionnaireSessionId;
+  late bool _includeQuestionnaireCondition;
+  late bool _includeQuestionnaireSessionSequence;
+  late bool _interviewAudioEnabled;
 
   @override
   void initState() {
@@ -102,6 +115,21 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _adaptDuringCooldown = widget.initialSettings.sessionAdaptDuringCooldown;
     _controllerPriority = widget.initialSettings.controllerHrSourcePriority;
     _recordingFileLocation = widget.initialSettings.recordingFileLocation;
+    final questionnaire = widget.initialSettings.externalQuestionnaireConfig;
+    _feedbackMode = widget.initialSettings.feedbackMode;
+    _questionnaireProvider = questionnaire.provider;
+    _questionnaireBaseUrlController =
+        TextEditingController(text: questionnaire.baseUrl ?? '');
+    _questionnaireIdController =
+        TextEditingController(text: questionnaire.questionnaireId ?? '');
+    _questionnaireLanguageController =
+        TextEditingController(text: questionnaire.languageCode ?? '');
+    _includeQuestionnaireParticipantId = questionnaire.includeParticipantId;
+    _includeQuestionnaireSessionId = questionnaire.includeSessionId;
+    _includeQuestionnaireCondition = questionnaire.includeCondition;
+    _includeQuestionnaireSessionSequence =
+        questionnaire.includeSessionSequence;
+    _interviewAudioEnabled = widget.initialSettings.interviewAudioEnabled;
   }
 
   @override
@@ -118,7 +146,28 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _jumpStepPercentController.dispose();
     _settlingGateController.dispose();
     _comfortClampController.dispose();
+    _questionnaireBaseUrlController.dispose();
+    _questionnaireIdController.dispose();
+    _questionnaireLanguageController.dispose();
     super.dispose();
+  }
+
+  TrialExternalQuestionnaireConfig _questionnaireConfig() {
+    String? optionalText(TextEditingController controller) {
+      final value = controller.text.trim();
+      return value.isEmpty ? null : value;
+    }
+
+    return TrialExternalQuestionnaireConfig(
+      provider: _questionnaireProvider,
+      baseUrl: optionalText(_questionnaireBaseUrlController),
+      questionnaireId: optionalText(_questionnaireIdController),
+      languageCode: optionalText(_questionnaireLanguageController),
+      includeParticipantId: _includeQuestionnaireParticipantId,
+      includeSessionId: _includeQuestionnaireSessionId,
+      includeCondition: _includeQuestionnaireCondition,
+      includeSessionSequence: _includeQuestionnaireSessionSequence,
+    );
   }
 
   CadenceProfileSettings _previewSettings() {
@@ -174,6 +223,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
           widget.initialSettings.comfortClampPercent,
       controllerHrSourcePriority: _controllerPriority,
       recordingFileLocation: _recordingFileLocation,
+      feedbackMode: _feedbackMode,
+      externalQuestionnaireConfig: _questionnaireConfig(),
+      interviewAudioEnabled: _interviewAudioEnabled,
       showAdaptiveDebug: _showAdaptiveDebug,
       sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
@@ -232,6 +284,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
           widget.initialSettings.comfortClampPercent,
       controllerHrSourcePriority: _controllerPriority,
       recordingFileLocation: _recordingFileLocation,
+      feedbackMode: _feedbackMode,
+      externalQuestionnaireConfig: _questionnaireConfig(),
+      interviewAudioEnabled: _interviewAudioEnabled,
       showAdaptiveDebug: _showAdaptiveDebug,
       sessionAdaptDuringCooldown: _adaptDuringCooldown,
     );
@@ -624,6 +679,154 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                       _selectedCooldownSeconds = v;
                     });
                   },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Feedback and interview',
+              children: [
+                DropdownButtonFormField<TrialFeedbackMode>(
+                  initialValue: _feedbackMode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Feedback mode'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: TrialFeedbackMode.disabled,
+                      child: Text('Disabled', overflow: TextOverflow.ellipsis),
+                    ),
+                    DropdownMenuItem(
+                      value: TrialFeedbackMode.inApp,
+                      child: Text(
+                        'In-app questionnaire',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: TrialFeedbackMode.externalQuestionnaire,
+                      child: Text(
+                        'External questionnaire',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: TrialFeedbackMode.inAppAndExternal,
+                      child: Text(
+                        'In-app + external',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _feedbackMode = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<ExternalQuestionnaireProvider>(
+                  initialValue: _questionnaireProvider,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'External provider',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: ExternalQuestionnaireProvider.none,
+                      child: Text('None'),
+                    ),
+                    DropdownMenuItem(
+                      value: ExternalQuestionnaireProvider.sosciSurvey,
+                      child: Text('SoSciSurvey'),
+                    ),
+                    DropdownMenuItem(
+                      value: ExternalQuestionnaireProvider.customUrl,
+                      child: Text('Custom URL'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _questionnaireProvider = value);
+                    }
+                  },
+                ),
+                if (_questionnaireProvider !=
+                    ExternalQuestionnaireProvider.none) ...[
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _questionnaireBaseUrlController,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'Questionnaire base URL',
+                      helperText: 'No participant data belongs in this field.',
+                    ),
+                    validator: (value) {
+                      if (_questionnaireProvider ==
+                          ExternalQuestionnaireProvider.none) {
+                        return null;
+                      }
+                      final uri = Uri.tryParse(value?.trim() ?? '');
+                      if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+                        return 'Enter a complete URL.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _questionnaireIdController,
+                    decoration: const InputDecoration(
+                      labelText: 'Questionnaire ID (optional)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _questionnaireLanguageController,
+                    decoration: const InputDecoration(
+                      labelText: 'Language code (optional)',
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include pseudonymous participant ID'),
+                    value: _includeQuestionnaireParticipantId,
+                    onChanged: (value) => setState(
+                      () => _includeQuestionnaireParticipantId = value,
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include session ID'),
+                    value: _includeQuestionnaireSessionId,
+                    onChanged: (value) => setState(
+                      () => _includeQuestionnaireSessionId = value,
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include condition'),
+                    value: _includeQuestionnaireCondition,
+                    onChanged: (value) => setState(
+                      () => _includeQuestionnaireCondition = value,
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include session sequence'),
+                    value: _includeQuestionnaireSessionSequence,
+                    onChanged: (value) => setState(
+                      () => _includeQuestionnaireSessionSequence = value,
+                    ),
+                  ),
+                ],
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Enable interview audio'),
+                  subtitle: const Text('Recorder support is a separate pass.'),
+                  value: _interviewAudioEnabled,
+                  onChanged: (value) =>
+                      setState(() => _interviewAudioEnabled = value),
                 ),
               ],
             ),

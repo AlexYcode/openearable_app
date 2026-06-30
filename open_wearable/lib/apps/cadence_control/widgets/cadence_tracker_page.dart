@@ -25,6 +25,7 @@ import 'package:open_wearable/view_models/sensor_configuration_provider.dart';
 import 'package:open_wearable/widgets/devices/devices_page.dart';
 import 'package:provider/provider.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'run_session_card.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
@@ -40,6 +41,9 @@ import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_
 import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recorder_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_feedback_mode.dart';
 
 class CadenceControlPage extends StatefulWidget {
   final Wearable wearable;
@@ -102,6 +106,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   int _trialSessionSequenceNumber = 1;
   TrialParticipantRef? _trialParticipantRef;
   TrialRecorderService? _trialRecorder;
+  TrialExternalQuestionnaireStatus? _trialExternalQuestionnaireStatus;
   Stream<PpgOpticalSample>? _trialOpenEarablePpgStream;
   Stream<PpgMotionSample>? _trialOpenEarableAccelerometerStream;
   Stream<PpgMotionSample>? _trialOpenEarableGyroscopeStream;
@@ -242,6 +247,31 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       debugPrint('[trial recording] tick failed: $error');
     }
 
+    if (snap.phase == RunSessionPhase.earlyStopped) {
+      try {
+        await _stopTrialRecordingEarly('early_stopped');
+      } catch (error) {
+        debugPrint('[trial recording] stop early failed: $error');
+      }
+      return;
+    }
+
+    if (snap.phase == RunSessionPhase.completed) {
+      try {
+        await _stopTrialRecordingCompleted();
+      } catch (error) {
+        debugPrint('[trial recording] stop completed failed: $error');
+      }
+      return;
+    }
+
+    if (snap.phase == RunSessionPhase.feedback) {
+      // Timeline and raw sensor capture end with cooldown; the recorder remains
+      // open only so feedback/questionnaire metadata can still be persisted.
+      _cancelTrialRawSubscriptions();
+      return;
+    }
+
     // Reset adaptive controller when entering targetRun for the first time.
     if (_lastAdaptivePhase != snap.phase &&
         snap.phase == RunSessionPhase.targetRun) {
@@ -366,23 +396,6 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       );
     } catch (error) {
       debugPrint('[trial recording] tick failed: $error');
-    }
-
-    if (snap.phase == RunSessionPhase.feedback) {
-      try {
-        await _stopTrialRecordingCompleted();
-      } catch (error) {
-        debugPrint('[trial recording] stop completed failed: $error');
-      }
-      return;
-    }
-
-    if (snap.phase == RunSessionPhase.earlyStopped) {
-      try {
-        await _stopTrialRecordingEarly('early_stopped');
-      } catch (error) {
-        debugPrint('[trial recording] stop early failed: $error');
-      }
     }
 
     if (mounted) setState(() {});
@@ -681,6 +694,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _trialRecorder = null;
     _lastRecordedEpochSecond = null;
     _lastAdaptivePhase = null;
+    _trialExternalQuestionnaireStatus = null;
     _cancelTrialRawSubscriptions();
     if (recorder != null) {
       unawaited(recorder.reset());
@@ -734,6 +748,35 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       condition: snap.condition.name,
     );
     final target = _adaptiveTargetBounds();
+    final bool externalFeedbackEnabled =
+        _settings.feedbackMode == TrialFeedbackMode.externalQuestionnaire ||
+            _settings.feedbackMode == TrialFeedbackMode.inAppAndExternal;
+    final questionnaireConfig = _settings.externalQuestionnaireConfig;
+    final Uri? questionnaireUri = externalFeedbackEnabled
+        ? questionnaireConfig.buildGeneratedUri(
+            sessionId: sessionId.sessionId,
+            participantId: participantRef.participantId,
+            condition: snap.condition.name,
+            sessionSequence: _trialSessionSequenceNumber,
+          )
+        : null;
+    final TrialExternalQuestionnaireStatus questionnaireStatus =
+        TrialExternalQuestionnaireStatus(
+      provider: externalFeedbackEnabled
+          ? questionnaireConfig.provider
+          : ExternalQuestionnaireProvider.none,
+      generatedUrl: questionnaireUri?.toString(),
+      externalReference: sessionId.sessionId,
+      status: externalFeedbackEnabled
+          ? questionnaireUri == null
+              ? ExternalQuestionnaireStatusValue.error
+              : ExternalQuestionnaireStatusValue.ready
+          : ExternalQuestionnaireStatusValue.notConfigured,
+      error: externalFeedbackEnabled && questionnaireUri == null
+          ? 'External questionnaire URL is not configured.'
+          : null,
+    );
+    _trialExternalQuestionnaireStatus = questionnaireStatus;
 
     return TrialSessionMetadata(
       participantId: participantRef.participantId,
@@ -758,6 +801,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       warmupDuration: _settings.sessionWarmupDurationSeconds,
       targetDuration: _settings.sessionTargetRunDurationSeconds,
       cooldownDuration: _settings.sessionCooldownGuidanceSeconds,
+      feedbackModeSnapshot: _settings.feedbackMode,
+      externalQuestionnaireConfigSnapshot: questionnaireConfig,
+      externalQuestionnaireStatus: questionnaireStatus,
+      interviewAudioEnabled: _settings.interviewAudioEnabled,
       controllerSettingsSnapshot: <String, dynamic>{
         'adaptive_control_method': _settings.adaptiveControlMethod.name,
         'hr_smoothing_window_seconds': _settings.hrSmoothingWindowSeconds,
@@ -954,13 +1001,16 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
   }
 
-  Future<void> _stopTrialRecordingCompleted() async {
+  Future<void> _stopTrialRecordingCompleted([TrialFeedback? feedback]) async {
     final recorder = _trialRecorder;
     if (recorder == null ||
         recorder.state.phase != TrialRecordingPhase.recording) {
       return;
     }
-    await recorder.stopCompleted();
+    await recorder.stopCompleted(
+      feedback: feedback,
+      externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
+    );
     _cancelTrialRawSubscriptions();
     if (mounted) {
       setState(() {});
@@ -973,11 +1023,93 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         recorder.state.phase != TrialRecordingPhase.recording) {
       return;
     }
-    await recorder.stopEarly(earlyStopReason: reason);
+    await recorder.stopEarly(
+      earlyStopReason: reason,
+      externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
+    );
     _cancelTrialRawSubscriptions();
     if (mounted) {
       setState(() {});
     }
+  }
+
+  Future<void> _setExternalQuestionnaireStatus(
+    TrialExternalQuestionnaireStatus status,
+  ) async {
+    _trialExternalQuestionnaireStatus = status;
+    if (mounted) {
+      setState(() {});
+    }
+
+    final recorder = _trialRecorder;
+    if (recorder != null &&
+        recorder.state.phase == TrialRecordingPhase.recording) {
+      await recorder.updateExternalQuestionnaireStatus(status);
+    }
+  }
+
+  Future<void> _openExternalQuestionnaire() async {
+    final current = _trialExternalQuestionnaireStatus;
+    final Uri? uri = Uri.tryParse(current?.generatedUrl ?? '');
+    if (current == null || uri == null || !uri.hasScheme) {
+      return;
+    }
+
+    try {
+      final bool opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) {
+        throw StateError('No application could open the questionnaire URL.');
+      }
+      await _setExternalQuestionnaireStatus(
+        current.copyWith(
+          openedAtUtc: DateTime.now().toUtc(),
+          status: ExternalQuestionnaireStatusValue.opened,
+          error: null,
+        ),
+      );
+    } catch (error) {
+      await _setExternalQuestionnaireStatus(
+        current.copyWith(
+          status: ExternalQuestionnaireStatusValue.error,
+          error: error.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _markExternalQuestionnaireCompleted() async {
+    final current = _trialExternalQuestionnaireStatus;
+    if (current == null) {
+      return;
+    }
+    await _setExternalQuestionnaireStatus(
+      current.copyWith(
+        markedCompletedAtUtc: DateTime.now().toUtc(),
+        status: ExternalQuestionnaireStatusValue.manuallyMarkedCompleted,
+        error: null,
+      ),
+    );
+  }
+
+  Future<void> _skipExternalQuestionnaire() async {
+    final current = _trialExternalQuestionnaireStatus;
+    if (current == null) {
+      return;
+    }
+    await _setExternalQuestionnaireStatus(
+      current.copyWith(
+        status: ExternalQuestionnaireStatusValue.skipped,
+        error: null,
+      ),
+    );
+  }
+
+  Future<void> _completeTrialSession(TrialFeedback? feedback) async {
+    await _stopTrialRecordingCompleted(feedback);
+    _runSessionController?.completeSession();
   }
 
   void _startTrialRawSubscriptions(TrialRecorderService recorder) {
@@ -1760,6 +1892,14 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             profileSettings: _settings,
             debugMode: _debugSessionMode,
             onNewSession: _handleNewSession,
+            externalQuestionnaireUrl:
+                _trialExternalQuestionnaireStatus?.generatedUrl,
+            externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
+            onOpenExternalQuestionnaire: _openExternalQuestionnaire,
+            onMarkExternalQuestionnaireCompleted:
+                _markExternalQuestionnaireCompleted,
+            onSkipExternalQuestionnaire: _skipExternalQuestionnaire,
+            onCompleteSession: _completeTrialSession,
           ),
           const SizedBox(height: 8),
           Builder(

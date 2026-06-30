@@ -1,7 +1,10 @@
+import 'trial_external_questionnaire_status.dart';
+import 'trial_feedback_mode.dart';
 import 'trial_adaptation_event.dart';
 import 'trial_csv_utils.dart';
 import 'trial_derived_timeline_sample.dart';
 import 'trial_feedback.dart';
+import 'trial_interview_audio_metadata.dart';
 import 'trial_session_metadata.dart';
 
 class TrialSessionSummary {
@@ -36,6 +39,13 @@ class TrialSessionSummary {
     'motivation_likert',
     'enjoyment_likert',
     'feedback_text',
+    'feedback_source',
+    'feedback_completed',
+    'external_questionnaire_status',
+    'interview_audio_recorded',
+    'interview_audio_relative_path',
+    'interview_audio_duration_ms',
+    'interview_audio_format',
   ];
 
   static const Object _unset = Object();
@@ -70,6 +80,13 @@ class TrialSessionSummary {
   final int? motivationLikert;
   final int? enjoymentLikert;
   final String? feedbackText;
+  final String? feedbackSource;
+  final bool? feedbackCompleted;
+  final String? externalQuestionnaireStatus;
+  final bool? interviewAudioRecorded;
+  final String? interviewAudioRelativePath;
+  final int? interviewAudioDurationMs;
+  final String? interviewAudioFormat;
 
   const TrialSessionSummary({
     required this.participantId,
@@ -102,6 +119,13 @@ class TrialSessionSummary {
     this.motivationLikert,
     this.enjoymentLikert,
     this.feedbackText,
+    this.feedbackSource,
+    this.feedbackCompleted,
+    this.externalQuestionnaireStatus,
+    this.interviewAudioRecorded,
+    this.interviewAudioRelativePath,
+    this.interviewAudioDurationMs,
+    this.interviewAudioFormat,
   });
 
   factory TrialSessionSummary.fromSamples({
@@ -109,6 +133,10 @@ class TrialSessionSummary {
     required List<TrialDerivedTimelineSample> samples,
     required List<TrialAdaptationEvent> adaptationEvents,
     TrialFeedback? feedback,
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
+    TrialInterviewAudioMetadata? interviewAudioMetadata,
+    String? feedbackSource,
+    bool? feedbackCompleted,
   }) {
     int inZone = 0;
     int below = 0;
@@ -197,6 +225,28 @@ class TrialSessionSummary {
     final double percentInZone =
         sampleCount == 0 ? 0.0 : (inZone / sampleCount) * 100.0;
 
+    final TrialInterviewAudioMetadata? resolvedInterviewAudioMetadata =
+        interviewAudioMetadata ?? metadata.interviewAudioMetadata;
+    final TrialExternalQuestionnaireStatus?
+        resolvedExternalQuestionnaireStatus =
+        externalQuestionnaireStatus ?? metadata.externalQuestionnaireStatus;
+    final String? derivedFeedbackSource = feedbackSource ??
+        _deriveFeedbackSource(
+          metadata.feedbackModeSnapshot,
+          feedback,
+          resolvedExternalQuestionnaireStatus,
+        );
+    final bool derivedFeedbackCompleted = feedbackCompleted ??
+        (feedback != null ||
+            _isExternalQuestionnaireComplete(
+              resolvedExternalQuestionnaireStatus,
+            ));
+    final String? derivedExternalQuestionnaireStatus =
+        _deriveExternalQuestionnaireStatus(
+      metadata,
+      resolvedExternalQuestionnaireStatus,
+    );
+
     return TrialSessionSummary(
       participantId: metadata.participantId,
       sessionId: metadata.sessionId,
@@ -229,6 +279,17 @@ class TrialSessionSummary {
       motivationLikert: feedback?.motivationLikert,
       enjoymentLikert: feedback?.enjoymentLikert,
       feedbackText: feedback?.feedbackText,
+      feedbackSource: derivedFeedbackSource,
+      feedbackCompleted: derivedFeedbackCompleted,
+      externalQuestionnaireStatus: derivedExternalQuestionnaireStatus,
+      interviewAudioRecorded: _deriveInterviewAudioRecorded(
+        metadata.interviewAudioEnabled,
+        resolvedInterviewAudioMetadata,
+      ),
+      interviewAudioRelativePath: resolvedInterviewAudioMetadata?.relativePath,
+      interviewAudioDurationMs: resolvedInterviewAudioMetadata?.durationMs,
+      interviewAudioFormat: resolvedInterviewAudioMetadata?.actualFormat ??
+          resolvedInterviewAudioMetadata?.requestedFormat,
     );
   }
 
@@ -263,6 +324,13 @@ class TrialSessionSummary {
     Object? motivationLikert = _unset,
     Object? enjoymentLikert = _unset,
     Object? feedbackText = _unset,
+    Object? feedbackSource = _unset,
+    Object? feedbackCompleted = _unset,
+    Object? externalQuestionnaireStatus = _unset,
+    Object? interviewAudioRecorded = _unset,
+    Object? interviewAudioRelativePath = _unset,
+    Object? interviewAudioDurationMs = _unset,
+    Object? interviewAudioFormat = _unset,
   }) {
     return TrialSessionSummary(
       participantId: participantId == _unset
@@ -343,6 +411,27 @@ class TrialSessionSummary {
           : enjoymentLikert as int?,
       feedbackText:
           feedbackText == _unset ? this.feedbackText : feedbackText as String?,
+      feedbackSource: feedbackSource == _unset
+          ? this.feedbackSource
+          : feedbackSource as String?,
+      feedbackCompleted: feedbackCompleted == _unset
+          ? this.feedbackCompleted
+          : feedbackCompleted as bool?,
+      externalQuestionnaireStatus: externalQuestionnaireStatus == _unset
+          ? this.externalQuestionnaireStatus
+          : externalQuestionnaireStatus as String?,
+      interviewAudioRecorded: interviewAudioRecorded == _unset
+          ? this.interviewAudioRecorded
+          : interviewAudioRecorded as bool?,
+      interviewAudioRelativePath: interviewAudioRelativePath == _unset
+          ? this.interviewAudioRelativePath
+          : interviewAudioRelativePath as String?,
+      interviewAudioDurationMs: interviewAudioDurationMs == _unset
+          ? this.interviewAudioDurationMs
+          : interviewAudioDurationMs as int?,
+      interviewAudioFormat: interviewAudioFormat == _unset
+          ? this.interviewAudioFormat
+          : interviewAudioFormat as String?,
     );
   }
 
@@ -379,6 +468,13 @@ class TrialSessionSummary {
       'motivation_likert': motivationLikert,
       'enjoyment_likert': enjoymentLikert,
       'feedback_text': feedbackText,
+      'feedback_source': feedbackSource,
+      'feedback_completed': feedbackCompleted,
+      'external_questionnaire_status': externalQuestionnaireStatus,
+      'interview_audio_recorded': interviewAudioRecorded,
+      'interview_audio_relative_path': interviewAudioRelativePath,
+      'interview_audio_duration_ms': interviewAudioDurationMs,
+      'interview_audio_format': interviewAudioFormat,
     };
   }
 
@@ -417,6 +513,15 @@ class TrialSessionSummary {
       motivationLikert: _toInt(json['motivation_likert']),
       enjoymentLikert: _toInt(json['enjoyment_likert']),
       feedbackText: json['feedback_text'] as String?,
+      feedbackSource: json['feedback_source'] as String?,
+      feedbackCompleted: json['feedback_completed'] as bool?,
+      externalQuestionnaireStatus:
+          json['external_questionnaire_status'] as String?,
+      interviewAudioRecorded: json['interview_audio_recorded'] as bool?,
+      interviewAudioRelativePath:
+          json['interview_audio_relative_path'] as String?,
+      interviewAudioDurationMs: _toInt(json['interview_audio_duration_ms']),
+      interviewAudioFormat: json['interview_audio_format'] as String?,
     );
   }
 
@@ -452,7 +557,75 @@ class TrialSessionSummary {
       motivationLikert,
       enjoymentLikert,
       feedbackText,
+      feedbackSource,
+      feedbackCompleted,
+      externalQuestionnaireStatus,
+      interviewAudioRecorded,
+      interviewAudioRelativePath,
+      interviewAudioDurationMs,
+      interviewAudioFormat,
     ].map(TrialCsvUtils.escapeCsvValue).toList(growable: false);
+  }
+
+  static String? _deriveFeedbackSource(
+    TrialFeedbackMode? feedbackModeSnapshot,
+    TrialFeedback? feedback,
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
+  ) {
+    if (feedback != null) {
+      return 'in_app';
+    }
+    if (externalQuestionnaireStatus != null) {
+      return 'external_questionnaire';
+    }
+    return feedbackModeSnapshot?.serializedLabel;
+  }
+
+  static String? _deriveExternalQuestionnaireStatus(
+    TrialSessionMetadata metadata,
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
+  ) {
+    if (externalQuestionnaireStatus != null) {
+      return externalQuestionnaireStatus.status.serializedLabel;
+    }
+    final ExternalQuestionnaireProvider provider =
+        metadata.externalQuestionnaireConfigSnapshot?.provider ??
+            ExternalQuestionnaireProvider.none;
+    return switch (provider) {
+      ExternalQuestionnaireProvider.none =>
+        ExternalQuestionnaireStatusValue.notConfigured.serializedLabel,
+      ExternalQuestionnaireProvider.sosciSurvey =>
+        ExternalQuestionnaireStatusValue.ready.serializedLabel,
+      ExternalQuestionnaireProvider.customUrl =>
+        ExternalQuestionnaireStatusValue.ready.serializedLabel,
+    };
+  }
+
+  static bool _isExternalQuestionnaireComplete(
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
+  ) {
+    final ExternalQuestionnaireStatusValue? status =
+        externalQuestionnaireStatus?.status;
+    return status == ExternalQuestionnaireStatusValue.returned ||
+        status == ExternalQuestionnaireStatusValue.manuallyMarkedCompleted;
+  }
+
+  static bool _deriveInterviewAudioRecorded(
+    bool? interviewAudioEnabled,
+    TrialInterviewAudioMetadata? interviewAudioMetadata,
+  ) {
+    if (interviewAudioMetadata == null) {
+      return false;
+    }
+    if (interviewAudioMetadata.status == TrialInterviewAudioStatus.disabled) {
+      return false;
+    }
+    if (interviewAudioEnabled == false) {
+      return false;
+    }
+    return interviewAudioMetadata.status == TrialInterviewAudioStatus.saved ||
+        interviewAudioMetadata.status == TrialInterviewAudioStatus.stopped ||
+        interviewAudioMetadata.status == TrialInterviewAudioStatus.recording;
   }
 
   static int _sampleSecond(TrialDerivedTimelineSample sample, int index) {

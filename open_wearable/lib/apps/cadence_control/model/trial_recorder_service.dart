@@ -3,6 +3,7 @@ import 'dart:io';
 import 'trial_adaptation_event.dart';
 import 'trial_derived_timeline_sample.dart';
 import 'trial_feedback.dart';
+import 'trial_external_questionnaire_status.dart';
 import 'trial_file_writer.dart';
 import 'trial_participant_ref.dart';
 import 'trial_recording_state.dart';
@@ -136,6 +137,30 @@ class TrialRecorderService {
     }
   }
 
+  Future<void> updateExternalQuestionnaireStatus(
+    TrialExternalQuestionnaireStatus status,
+  ) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+    final TrialSessionMetadata updatedMetadata = _requireMetadata().copyWith(
+      externalQuestionnaireStatus: status,
+    );
+
+    try {
+      await _fileWriter.writeJsonFile(
+        file: layout.sessionMetadataJson,
+        json: updatedMetadata.toJson(),
+      );
+      _metadata = updatedMetadata;
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
   Future<void> addOpenEarableAccelerometerRawSample(
     PpgMotionSample sample,
   ) async {
@@ -202,19 +227,24 @@ class TrialRecorderService {
     );
   }
 
-  Future<TrialSessionSummary> stopCompleted({TrialFeedback? feedback}) async {
+  Future<TrialSessionSummary> stopCompleted({
+    TrialFeedback? feedback,
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
+  }) async {
     _ensureRecording();
     return _stopInternal(
       phase: TrialRecordingPhase.completed,
       earlyStop: false,
       earlyStopReason: null,
       feedback: feedback,
+      externalQuestionnaireStatus: externalQuestionnaireStatus,
     );
   }
 
   Future<TrialSessionSummary> stopEarly({
     String? earlyStopReason,
     TrialFeedback? feedback,
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
   }) async {
     _ensureRecording();
     return _stopInternal(
@@ -222,6 +252,7 @@ class TrialRecorderService {
       earlyStop: true,
       earlyStopReason: earlyStopReason,
       feedback: feedback,
+      externalQuestionnaireStatus: externalQuestionnaireStatus,
     );
   }
 
@@ -251,11 +282,14 @@ class TrialRecorderService {
     required bool earlyStop,
     required String? earlyStopReason,
     TrialFeedback? feedback,
+    TrialExternalQuestionnaireStatus? externalQuestionnaireStatus,
   }) async {
     final TrialSessionFileLayout layout = _requireLayout();
     final TrialSessionMetadata currentMetadata = _requireMetadata().copyWith(
       earlyStop: earlyStop,
       earlyStopReason: earlyStopReason,
+      externalQuestionnaireStatus: externalQuestionnaireStatus ??
+          _requireMetadata().externalQuestionnaireStatus,
     );
 
     try {
@@ -269,6 +303,7 @@ class TrialRecorderService {
         samples: _samples,
         adaptationEvents: _adaptationEvents,
         feedback: feedback,
+        externalQuestionnaireStatus: externalQuestionnaireStatus,
       );
 
       await _fileWriter.writeCsvWithHeader(

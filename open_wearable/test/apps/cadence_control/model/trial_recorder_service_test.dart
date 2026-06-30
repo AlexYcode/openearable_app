@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_sample.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_participant_ref.dart';
@@ -233,6 +234,36 @@ void main() {
       expect(summary.earlyStop, isTrue);
       expect(summary.earlyStopReason, 'user_stop');
       expect(service.state.phase, TrialRecordingPhase.earlyStopped);
+    });
+
+    test('questionnaire status updates metadata and completed summary', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+      final status = TrialExternalQuestionnaireStatus(
+        provider: ExternalQuestionnaireProvider.sosciSurvey,
+        generatedUrl: 'https://survey.example.test/?r=S1',
+        openedAtUtc: DateTime.utc(2026, 6, 25, 10, 30),
+        markedCompletedAtUtc: DateTime.utc(2026, 6, 25, 10, 35),
+        status: ExternalQuestionnaireStatusValue.manuallyMarkedCompleted,
+      );
+
+      await service.updateExternalQuestionnaireStatus(status);
+      final metadataJson = await File(
+        '${service.state.sessionDirectoryPath}${Platform.pathSeparator}session_metadata.json',
+      ).readAsString();
+      expect(metadataJson, contains('manually_marked_completed'));
+
+      final summary = await service.stopCompleted(
+        externalQuestionnaireStatus: status,
+      );
+      expect(
+        summary.externalQuestionnaireStatus,
+        'manually_marked_completed',
+      );
+      expect(summary.feedbackCompleted, isTrue);
     });
 
     test('writes raw sensor rows', () async {
