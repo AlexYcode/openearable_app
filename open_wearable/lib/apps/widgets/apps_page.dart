@@ -231,10 +231,20 @@ final List<AppInfo> _apps = [
           }
         }
 
+        Sensor? gyroscopeSensor;
+        for (final sensor in sensors) {
+          final text = '${sensor.sensorName} ${sensor.chartTitle}'.toLowerCase();
+          if (text.contains('gyroscope') || text.contains('gyro')) {
+            gyroscopeSensor = sensor;
+            break;
+          }
+        }
+
         return CadenceControlPage(
           wearable: wearable,
           ppgSensor: ppgSensor,
           accelerometerSensor: accelerometerSensor,
+          gyroscopeSensor: gyroscopeSensor,
           opticalTemperatureSensor: _findOpticalTemperatureSensor(sensors),
         );
       },

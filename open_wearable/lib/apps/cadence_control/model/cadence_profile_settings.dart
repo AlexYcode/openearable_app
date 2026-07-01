@@ -5,6 +5,7 @@ import 'run_session_config.dart';
 import 'adaptive_tempo_config.dart';
 import 'controller_hr_source_priority.dart';
 import 'heart_rate_zone.dart';
+import 'cadence_detector_mode.dart';
 
 enum HrMaxMeasurementSource { lab, watch, other }
 
@@ -84,6 +85,7 @@ class CadenceProfileSettings {
   final double? windSpeedKmh;
   final RunningSurface? runningSurface;
   final int manualTempoStepBpm;
+  final CadenceDetectorMode cadenceDetectorMode;
   final AdaptiveControlMethod adaptiveControlMethod;
   final int hrSmoothingWindowSeconds;
   final double outsideZoneMarginBpm;
@@ -124,6 +126,7 @@ class CadenceProfileSettings {
     this.windSpeedKmh,
     this.runningSurface,
     this.manualTempoStepBpm = 3,
+    this.cadenceDetectorMode = CadenceDetectorMode.legacy,
     int? maxHeartRate,
     this.sessionWarmupDurationSeconds = 180,
     this.sessionTargetRunDurationSeconds = 900,
@@ -168,6 +171,7 @@ class CadenceProfileSettings {
         windSpeedKmh = null,
         runningSurface = null,
         manualTempoStepBpm = 3,
+        cadenceDetectorMode = CadenceDetectorMode.legacy,
         sessionWarmupDurationSeconds = 180,
         sessionTargetRunDurationSeconds = 900,
         sessionCooldownGuidanceSeconds = 120,
@@ -259,6 +263,7 @@ class CadenceProfileSettings {
     Object? windSpeedKmh = _unset,
     Object? runningSurface = _unset,
     Object? manualTempoStepBpm = _unset,
+    Object? cadenceDetectorMode = _unset,
     Object? sessionWarmupDurationSeconds = _unset,
     Object? sessionTargetRunDurationSeconds = _unset,
     Object? sessionCooldownGuidanceSeconds = _unset,
@@ -328,6 +333,9 @@ class CadenceProfileSettings {
       manualTempoStepBpm: manualTempoStepBpm == _unset
           ? this.manualTempoStepBpm
           : manualTempoStepBpm as int,
+      cadenceDetectorMode: cadenceDetectorMode == _unset
+          ? this.cadenceDetectorMode
+          : cadenceDetectorMode as CadenceDetectorMode,
       sessionWarmupDurationSeconds: sessionWarmupDurationSeconds == _unset
           ? this.sessionWarmupDurationSeconds
           : sessionWarmupDurationSeconds as int,

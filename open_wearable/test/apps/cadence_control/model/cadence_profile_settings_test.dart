@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_detector_mode.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
@@ -37,6 +38,7 @@ void main() {
     );
 
     expect(settings.manualTempoStepBpm, 3);
+    expect(settings.cadenceDetectorMode, CadenceDetectorMode.legacy);
   });
 
   test('default recording file location is platform default', () {
@@ -136,6 +138,20 @@ void main() {
     expect(next.weeklyRunningKm, 18.0);
     expect(next.runningExperienceCategory, 'experienced');
     expect(next.manualTargetHeartRateBpm, 151);
+  });
+
+  test('copyWith updates cadence detector mode', () {
+    const settings = CadenceProfileSettings(
+      participantId: 'participant-001',
+      age: 30,
+      gender: AthleteGender.other,
+    );
+
+    final next = settings.copyWith(
+      cadenceDetectorMode: CadenceDetectorMode.optimizedEarableJerk,
+    );
+
+    expect(next.cadenceDetectorMode, CadenceDetectorMode.optimizedEarableJerk);
   });
 
   test('settings validation rejects empty participant ID', () {
