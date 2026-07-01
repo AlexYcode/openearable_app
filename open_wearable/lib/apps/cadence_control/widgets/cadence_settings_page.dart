@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_detector_mode.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
@@ -47,6 +48,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late StudyCondition _selectedCondition;
   late bool _musicDuringWarmup;
   late bool _musicDuringCooldown;
+  late CadenceDetectorMode _selectedDetectorMode;
   // adaptive controller UI fields
   late AdaptiveControlMethod _adaptiveMethod;
   late TextEditingController _hrSmoothingWindowController;
@@ -122,6 +124,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _selectedCondition = widget.initialSettings.sessionCondition;
     _musicDuringWarmup = widget.initialSettings.sessionMusicDuringWarmup;
     _musicDuringCooldown = widget.initialSettings.sessionMusicDuringCooldown;
+    _selectedDetectorMode = widget.initialSettings.cadenceDetectorMode;
     _adaptiveMethod = widget.initialSettings.adaptiveControlMethod;
     _hrSmoothingWindowController = TextEditingController(
       text: widget.initialSettings.hrSmoothingWindowSeconds.toString(),
@@ -264,6 +267,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionCondition: _selectedCondition,
       sessionMusicDuringWarmup: _musicDuringWarmup,
       sessionMusicDuringCooldown: _musicDuringCooldown,
+      cadenceDetectorMode: _selectedDetectorMode,
       adaptiveControlMethod: _adaptiveMethod,
       hrSmoothingWindowSeconds:
           int.tryParse(_hrSmoothingWindowController.text) ??
@@ -351,6 +355,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionCondition: _selectedCondition,
       sessionMusicDuringWarmup: _musicDuringWarmup,
       sessionMusicDuringCooldown: _musicDuringCooldown,
+      cadenceDetectorMode: _selectedDetectorMode,
       adaptiveControlMethod: _adaptiveMethod,
       hrSmoothingWindowSeconds:
           int.tryParse(_hrSmoothingWindowController.text) ??
@@ -735,6 +740,41 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                     ),
                   ],
                   onChanged: (value) => setState(() => _runningSurface = value),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Cadence detector',
+              children: [
+                DropdownButtonFormField<CadenceDetectorMode>(
+                  initialValue: _selectedDetectorMode,
+                  decoration:
+                      const InputDecoration(labelText: 'Cadence detector'),
+                  isExpanded: true,
+                  items: CadenceDetectorMode.values.map((mode) {
+                    return DropdownMenuItem<CadenceDetectorMode>(
+                      value: mode,
+                      child: Text(
+                        mode.label,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(growable: false),
+                  onChanged: (mode) {
+                    if (mode == null) return;
+                    setState(() {
+                      _selectedDetectorMode = mode;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Legacy keeps the current behavior. Optimized earable IMU is for manual validation first.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                 ),
               ],
             ),

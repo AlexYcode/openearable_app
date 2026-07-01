@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:open_earable_flutter/open_earable_flutter.dart';
 import 'package:open_wearable/apps/cadence_control/model/dual_hr_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_detector.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_detector_mode.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_estimator.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_estimator_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_quality.dart';
@@ -17,6 +19,7 @@ import 'package:open_wearable/apps/cadence_control/model/audio_track.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
+import 'package:open_wearable/apps/cadence_control/model/optimized_earable_jerk_cadence_detector.dart';
 import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/cadence_settings_page.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/rowling_chart.dart';
@@ -82,6 +85,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   DualHrService? _dualHrService;
   StreamController<CadenceReading>? _cadenceReadingController;
   StreamSubscription<PpgMotionSample>? _cadenceMotionSubscription;
+  StreamSubscription<PpgMotionSample>? _cadenceGyroSubscription;
+  CadenceDetector? _cadenceDetector;
+  Stream<PpgMotionSample>? _cadenceAccelerometerStream;
+  Stream<PpgMotionSample>? _cadenceGyroscopeStream;
   CadenceProfileSettings _settings = const CadenceProfileSettings.defaults();
   AudioController? _audioController;
   StreamSubscription<AudioTrack?>? _audioTrackSubscription;
@@ -103,6 +110,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   SelectedHeartRateReading? _latestSelectedHeartRateReading;
   double? _latestMeasuredCadenceSpm;
   CadenceQuality? _latestCadenceQuality;
+  String? _latestCadenceDetectorLabel;
   // Reduce selected-HR spam by only logging when something meaningful changes.
   String? _lastSelectedHrDebugLine;
   RunSessionPhase? _lastAdaptivePhase;
@@ -214,6 +222,91 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_runSessionStateSub?.cancel());
     _runSessionStateSub =
         _runSessionController?.stateStream.listen(_onRunSessionSnapshot);
+    if (mounted) setState(() {});
+  }
+
+  CadenceDetector _createCadenceDetector(double ticksPerSecond) {
+    return switch (_settings.cadenceDetectorMode) {
+      CadenceDetectorMode.legacy => CadenceEstimator(
+          config: const CadenceEstimatorConfig(),
+          ticksPerSecond: ticksPerSecond,
+        ),
+      CadenceDetectorMode.optimizedEarableJerk =>
+        OptimizedEarableJerkCadenceDetector(
+          ticksPerSecond: ticksPerSecond,
+        ),
+    };
+  }
+
+  void _clearCadenceState() {
+    unawaited(_cadenceMotionSubscription?.cancel());
+    unawaited(_cadenceGyroSubscription?.cancel());
+    unawaited(_cadenceSubscription?.cancel());
+    unawaited(_cadenceReadingController?.close());
+    _cadenceMotionSubscription = null;
+    _cadenceGyroSubscription = null;
+    _cadenceSubscription = null;
+    _cadenceReadingController = null;
+    _cadenceReadingStream = null;
+    _cadenceDetector?.reset();
+    _cadenceDetector = null;
+    _latestMeasuredCadenceSpm = null;
+    _latestCadenceQuality = null;
+    _latestCadenceDetectorLabel = null;
+  }
+
+  void _configureCadencePipeline() {
+    final accelerometerSensor = widget.accelerometerSensor;
+    final accelerometerStream = _cadenceAccelerometerStream;
+    if (accelerometerSensor == null || accelerometerStream == null) {
+      _clearCadenceState();
+      if (mounted) setState(() {});
+      return;
+    }
+
+    _clearCadenceState();
+
+    final ticksPerSecond =
+        pow(10, -accelerometerSensor.timestampExponent).toDouble();
+    final detector = _createCadenceDetector(ticksPerSecond);
+    _cadenceDetector = detector;
+    _latestCadenceDetectorLabel = _settings.cadenceDetectorMode.label;
+
+    final cadenceReadingController = StreamController<CadenceReading>.broadcast();
+    PpgMotionSample? latestGyroSample;
+
+    if (widget.gyroscopeSensor != null &&
+        _cadenceGyroscopeStream != null) {
+      _cadenceGyroSubscription = _cadenceGyroscopeStream!.listen((sample) {
+        latestGyroSample = sample;
+      });
+    }
+
+    // ignore: cancel_subscriptions
+    _cadenceMotionSubscription = accelerometerStream.listen((sample) {
+      final reading = detector.addSample(
+        CadenceImuSample(
+          timestamp: sample.timestamp,
+          ax: sample.x,
+          ay: sample.y,
+          az: sample.z,
+          gx: latestGyroSample?.x,
+          gy: latestGyroSample?.y,
+          gz: latestGyroSample?.z,
+        ),
+      );
+      if (reading != null && !cadenceReadingController.isClosed) {
+        cadenceReadingController.add(reading);
+      }
+    });
+
+    _cadenceReadingController = cadenceReadingController;
+    _cadenceReadingStream = cadenceReadingController.stream.asBroadcastStream();
+    unawaited(_cadenceSubscription?.cancel());
+    _cadenceSubscription = _cadenceReadingStream?.listen((cr) {
+      _latestMeasuredCadenceSpm = cr.stepsPerMinute;
+      _latestCadenceQuality = cr.quality;
+    });
     if (mounted) setState(() {});
   }
 
@@ -596,36 +689,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       _trialOpenEarableGyroscopeStream = gyroscopeMotionStream;
     }
 
-    _cadenceReadingController = null;
-    _cadenceMotionSubscription = null;
-    _cadenceReadingStream = null;
-    if (accelerometerSensor != null && accelerometerMotionStream != null) {
-      final cadenceEstimator = CadenceEstimator(
-        config: const CadenceEstimatorConfig(),
-        ticksPerSecond:
-            pow(10, -accelerometerSensor.timestampExponent).toDouble(),
-      );
-      final cadenceReadingController =
-          StreamController<CadenceReading>.broadcast();
-      // ignore: cancel_subscriptions
-      final cadenceMotionSubscription = accelerometerMotionStream.listen(
-        (sample) {
-          final reading = cadenceEstimator.processAccelerometerSample(
-            timestamp: sample.timestamp,
-            x: sample.x,
-            y: sample.y,
-            z: sample.z,
-          );
-          if (reading != null && !cadenceReadingController.isClosed) {
-            cadenceReadingController.add(reading);
-          }
-        },
-      );
-      _cadenceReadingController = cadenceReadingController;
-      _cadenceMotionSubscription = cadenceMotionSubscription;
-      _cadenceReadingStream =
-          cadenceReadingController.stream.asBroadcastStream();
-    }
+    _cadenceAccelerometerStream = accelerometerMotionStream;
+    _cadenceGyroscopeStream = gyroscopeMotionStream;
+    _configureCadencePipeline();
 
     Stream<PpgTemperatureSample>? opticalTemperatureStream;
     if (opticalTemperatureSensor != null) {
@@ -1492,7 +1558,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       unawaited(configProvider.turnOffAllSensors());
     }
     unawaited(_cadenceMotionSubscription?.cancel());
+    unawaited(_cadenceGyroSubscription?.cancel());
     unawaited(_cadenceReadingController?.close());
+    _cadenceDetector?.reset();
     _dualHrService?.dispose();
     unawaited(_audioTrackSubscription?.cancel());
     unawaited(_audioSpeedSubscription?.cancel());
@@ -1776,9 +1844,13 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     if (nextSettings == null || !mounted) {
       return;
     }
+    final previousDetectorMode = _settings.cadenceDetectorMode;
     setState(() {
       _settings = nextSettings;
     });
+    if (nextSettings.cadenceDetectorMode != previousDetectorMode) {
+      _configureCadencePipeline();
+    }
     // Update controller manual step without reconstructing player.
     _audioController?.updateManualTempoStepBpm(_settings.manualTempoStepBpm);
     // Recreate run session controller if it's safe (not active).
@@ -2302,6 +2374,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                       'Cadence quality: ${_latestCadenceQuality?.name ?? '--'}',
                     ),
                     const SizedBox(height: 4),
+                    Text(
+                      'Cadence detector: ${_latestCadenceDetectorLabel ?? _settings.cadenceDetectorMode.label}',
+                    ),
+                    const SizedBox(height: 4),
                     Text('Current effective BPM: $_audioEffectiveBpm'),
                     const SizedBox(height: 4),
                     Text(
@@ -2766,9 +2842,16 @@ class _CadenceCard extends StatelessWidget {
                       'Cadence (OpenEarable IMU)',
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
-                          ),
+                      ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Cadence detector: ${state?._latestCadenceDetectorLabel ?? state?._settings.cadenceDetectorMode.label ?? 'Legacy detector'}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                 ),
                 const SizedBox(height: 8),
                 if (!hasAccelerometer) ...[

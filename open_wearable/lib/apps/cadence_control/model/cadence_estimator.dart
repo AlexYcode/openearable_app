@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math';
 
 import 'package:open_wearable/apps/cadence_control/model/cadence_estimator_config.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_detector.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_quality.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_reading.dart';
 import 'package:open_wearable/apps/cadence_control/model/band_pass_filter.dart';
@@ -16,7 +17,7 @@ class _AccelSample {
 
 /// Estimates cadence (steps per minute) from accelerometer magnitude.
 /// Uses rolling window with band-pass filtering, autocorrelation, and peak detection.
-class CadenceEstimator {
+class CadenceEstimator implements CadenceDetector {
   final CadenceEstimatorConfig config;
   final double ticksPerSecond;
 
@@ -39,12 +40,7 @@ class CadenceEstimator {
     required this.config,
     required this.ticksPerSecond,
   }) {
-    final estimatedSampleRate = max(
-      config.fallbackSampleRateHz,
-      config.preferredSampleRateHz,
-    );
-    _lastFilterSampleRate = estimatedSampleRate;
-    _initializeFilters(estimatedSampleRate);
+    reset();
   }
 
   void _initializeFilters(double sampleRateHz) {
@@ -77,32 +73,63 @@ class CadenceEstimator {
     required double y,
     required double z,
   }) {
-    final magnitude = sqrt((x * x) + (y * y) + (z * z));
+    return addSample(
+      CadenceImuSample(
+        timestamp: timestamp,
+        ax: x,
+        ay: y,
+        az: z,
+      ),
+    );
+  }
 
-    final sample = _AccelSample(timestamp: timestamp, magnitude: magnitude);
-    _buffer.add(sample);
+  @override
+  CadenceReading? addSample(CadenceImuSample sample) {
+    final magnitude = sqrt(
+      (sample.ax * sample.ax) + (sample.ay * sample.ay) + (sample.az * sample.az),
+    );
 
-    // Remove samples outside the analysis window
+    final bufferedSample = _AccelSample(
+      timestamp: sample.timestamp,
+      magnitude: magnitude,
+    );
+    _buffer.add(bufferedSample);
+
+    // Remove samples outside the analysis window.
     final windowTicksDuration = config.windowSeconds * ticksPerSecond;
     while (_buffer.isNotEmpty &&
-        _buffer.first.timestamp < timestamp - windowTicksDuration) {
+        _buffer.first.timestamp < sample.timestamp - windowTicksDuration) {
       _buffer.removeFirst();
     }
 
-    // Check if we should reevaluate
+    // Check if we should reevaluate.
     final reevaluationTicks =
         config.reevaluationIntervalSeconds * ticksPerSecond;
     if (_buffer.length < 2) {
-      return null; // Not enough data
+      return null; // Not enough data.
     }
 
-    final timeSinceLastEvaluation = timestamp - _lastEvaluationTimestamp;
+    final timeSinceLastEvaluation = sample.timestamp - _lastEvaluationTimestamp;
     if (timeSinceLastEvaluation < reevaluationTicks) {
-      return null; // Not time to reevaluate yet
+      return null; // Not time to reevaluate yet.
     }
 
-    _lastEvaluationTimestamp = timestamp;
-    return _estimateCadence(timestamp);
+    _lastEvaluationTimestamp = sample.timestamp;
+    return _estimateCadence(sample.timestamp);
+  }
+
+  @override
+  void reset() {
+    final estimatedSampleRate = max(
+      config.fallbackSampleRateHz,
+      config.preferredSampleRateHz,
+    );
+    _buffer.clear();
+    _recentCadenceEstimates.clear();
+    _lastEvaluationTimestamp = 0;
+    _lastSmoothedCadence = 0.0;
+    _lastFilterSampleRate = estimatedSampleRate;
+    _initializeFilters(estimatedSampleRate);
   }
 
   CadenceReading _estimateCadence(int timestamp) {

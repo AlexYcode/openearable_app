@@ -46,8 +46,8 @@ void main() {
   });
 
   group('AudioTrackCatalog', () {
-    test('contains 14 total tracks', () {
-      expect(AudioTrackCatalog.allTracks.length, 14);
+    test('contains 16 total tracks', () {
+      expect(AudioTrackCatalog.allTracks.length, 16);
     });
 
     test('tracks are grouped by BPM', () {
@@ -230,7 +230,7 @@ void main() {
   group('AudioTrackCatalog.tracksByBpm', () {
     test('returns 120 BPM group', () {
       final tracks = AudioTrackCatalog.tracksByBpm(120);
-      expect(tracks.length, 2);
+      expect(tracks.length, 3);
       expect(tracks.every((t) => t.baseBpm == 120), true);
     });
 
