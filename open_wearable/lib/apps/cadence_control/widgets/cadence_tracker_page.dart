@@ -39,9 +39,12 @@ import 'package:open_wearable/apps/cadence_control/model/trial_session_id.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_session_metadata.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_derived_timeline_sample.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_adaptation_event.dart';
+import 'package:open_wearable/apps/cadence_control/model/interview_audio_recorder.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recorder_service.dart';
+import 'package:open_wearable/apps/cadence_control/model/record_interview_audio_recorder.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_interview_audio_metadata.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback_mode.dart';
 
@@ -107,6 +110,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   TrialParticipantRef? _trialParticipantRef;
   TrialRecorderService? _trialRecorder;
   TrialExternalQuestionnaireStatus? _trialExternalQuestionnaireStatus;
+  InterviewAudioRecorder? _interviewAudioRecorder;
+  StreamSubscription<TrialInterviewAudioMetadata>? _interviewAudioSub;
+  TrialInterviewAudioMetadata? _trialInterviewAudioMetadata;
+  bool _interviewAudioConsentConfirmed = false;
   Stream<PpgOpticalSample>? _trialOpenEarablePpgStream;
   Stream<PpgMotionSample>? _trialOpenEarableAccelerometerStream;
   Stream<PpgMotionSample>? _trialOpenEarableGyroscopeStream;
@@ -695,10 +702,19 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _lastRecordedEpochSecond = null;
     _lastAdaptivePhase = null;
     _trialExternalQuestionnaireStatus = null;
+    _trialInterviewAudioMetadata = null;
+    _interviewAudioConsentConfirmed = false;
     _cancelTrialRawSubscriptions();
     if (recorder != null) {
       unawaited(recorder.reset());
     }
+    final interviewRecorder = _interviewAudioRecorder;
+    if (interviewRecorder != null) {
+      unawaited(interviewRecorder.cancel());
+    }
+    unawaited(_interviewAudioSub?.cancel());
+    _interviewAudioSub = null;
+    _interviewAudioRecorder = null;
     _createRunSessionController(_debugSessionMode);
   }
 
@@ -734,6 +750,26 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     );
     _trialParticipantRef = next;
     return next;
+  }
+
+  TrialInterviewAudioMetadata? _currentInterviewAudioMetadata() {
+    final TrialInterviewAudioMetadata? recorderState =
+        _trialInterviewAudioMetadata ?? _interviewAudioRecorder?.state;
+    if (recorderState != null) {
+      return recorderState;
+    }
+    if (!_settings.interviewAudioEnabled) {
+      return TrialInterviewAudioMetadata(
+        enabled: false,
+        consentConfirmed: false,
+        status: TrialInterviewAudioStatus.disabled,
+      );
+    }
+    return TrialInterviewAudioMetadata(
+      enabled: true,
+      consentConfirmed: false,
+      status: TrialInterviewAudioStatus.ready,
+    );
   }
 
   TrialSessionMetadata _buildTrialSessionMetadata(
@@ -805,6 +841,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       externalQuestionnaireConfigSnapshot: questionnaireConfig,
       externalQuestionnaireStatus: questionnaireStatus,
       interviewAudioEnabled: _settings.interviewAudioEnabled,
+      interviewAudioMetadata: _currentInterviewAudioMetadata(),
       controllerSettingsSnapshot: <String, dynamic>{
         'adaptive_control_method': _settings.adaptiveControlMethod.name,
         'hr_smoothing_window_seconds': _settings.hrSmoothingWindowSeconds,
@@ -1023,11 +1060,131 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         recorder.state.phase != TrialRecordingPhase.recording) {
       return;
     }
+    if (_currentInterviewAudioMetadata()?.status ==
+        TrialInterviewAudioStatus.recording) {
+      await _stopInterviewAudioRecording();
+    }
     await recorder.stopEarly(
       earlyStopReason: reason,
       externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
     );
     _cancelTrialRawSubscriptions();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<InterviewAudioRecorder?> _ensureInterviewAudioRecorder() async {
+    if (!_settings.interviewAudioEnabled) {
+      return null;
+    }
+    final existing = _interviewAudioRecorder;
+    if (existing != null) {
+      return existing;
+    }
+
+    final recorder = RecordInterviewAudioRecorder();
+    _interviewAudioRecorder = recorder;
+    _trialInterviewAudioMetadata = recorder.state;
+    _interviewAudioSub = recorder.stateStream.listen((state) {
+      _trialInterviewAudioMetadata = state;
+      final trialRecorder = _trialRecorder;
+      if (trialRecorder != null &&
+          trialRecorder.state.phase == TrialRecordingPhase.recording) {
+        unawaited(trialRecorder.updateInterviewAudioMetadata(state));
+      }
+      if (mounted) {
+        setState(() {});
+      }
+    });
+    return recorder;
+  }
+
+  Future<void> _startInterviewAudioRecording() async {
+    if (!_settings.interviewAudioEnabled) {
+      return;
+    }
+    if (!_interviewAudioConsentConfirmed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please confirm interview recording consent first.'),
+        ),
+      );
+      return;
+    }
+
+    final recorder = await _ensureInterviewAudioRecorder();
+    if (recorder == null) {
+      return;
+    }
+
+    final recorderState = _trialInterviewAudioMetadata ?? recorder.state;
+    if (recorderState.status == TrialInterviewAudioStatus.recording) {
+      return;
+    }
+
+    final trialRecorder = _trialRecorder;
+    final sessionDirectoryPath = trialRecorder?.state.sessionDirectoryPath;
+    final sessionId = trialRecorder?.metadata?.sessionId;
+    final sessionDirectory =
+        sessionDirectoryPath == null ? null : Directory(sessionDirectoryPath);
+    if (sessionDirectory == null || sessionId == null) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Session folder is not available yet.'),
+        ),
+      );
+      return;
+    }
+
+    final state = await recorder.start(
+      sessionId: sessionId,
+      sessionDirectory: sessionDirectory,
+      requestedFormat: 'mp3',
+    );
+    _trialInterviewAudioMetadata = state;
+    final trialService = _trialRecorder;
+    if (trialService != null &&
+        trialService.state.phase == TrialRecordingPhase.recording) {
+      await trialService.updateInterviewAudioMetadata(state);
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _stopInterviewAudioRecording() async {
+    final recorder = _interviewAudioRecorder;
+    if (recorder == null) {
+      return;
+    }
+    final state = await recorder.stop();
+    _trialInterviewAudioMetadata = state;
+    final trialService = _trialRecorder;
+    if (trialService != null &&
+        trialService.state.phase == TrialRecordingPhase.recording) {
+      await trialService.updateInterviewAudioMetadata(state);
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _cancelInterviewAudioRecording() async {
+    final recorder = _interviewAudioRecorder;
+    if (recorder == null) {
+      return;
+    }
+    final state = await recorder.cancel();
+    _trialInterviewAudioMetadata = state;
+    final trialService = _trialRecorder;
+    if (trialService != null &&
+        trialService.state.phase == TrialRecordingPhase.recording) {
+      await trialService.updateInterviewAudioMetadata(state);
+    }
     if (mounted) {
       setState(() {});
     }
@@ -1108,8 +1265,111 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 
   Future<void> _completeTrialSession(TrialFeedback? feedback) async {
+    if (_currentInterviewAudioMetadata()?.status ==
+        TrialInterviewAudioStatus.recording) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content:
+              Text('Stop interview recording before completing the session.'),
+        ),
+      );
+      return;
+    }
     await _stopTrialRecordingCompleted(feedback);
     _runSessionController?.completeSession();
+  }
+
+  Widget _buildInterviewAudioCard(
+    BuildContext context,
+    TrialInterviewAudioMetadata state,
+  ) {
+    final bool recording = state.status == TrialInterviewAudioStatus.recording;
+    final bool readyToStart = state.status == TrialInterviewAudioStatus.ready ||
+        state.status == TrialInterviewAudioStatus.permissionDenied ||
+        state.status == TrialInterviewAudioStatus.skipped ||
+        state.status == TrialInterviewAudioStatus.error ||
+        state.status == TrialInterviewAudioStatus.saved ||
+        state.status == TrialInterviewAudioStatus.stopped;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.mic_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Interview audio',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('I confirm interview recording consent'),
+              value: _interviewAudioConsentConfirmed,
+              onChanged: recording
+                  ? null
+                  : (value) => setState(() {
+                        _interviewAudioConsentConfirmed = value;
+                      }),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Status: ${state.status.serializedLabel}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            if (state.relativePath != null) ...[
+              const SizedBox(height: 4),
+              SelectableText(
+                'File: ${state.relativePath}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (state.error != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Error: ${state.error}',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonal(
+                  onPressed: readyToStart && _interviewAudioConsentConfirmed
+                      ? _startInterviewAudioRecording
+                      : null,
+                  child: const Text('Start interview'),
+                ),
+                OutlinedButton(
+                  onPressed: recording ? _stopInterviewAudioRecording : null,
+                  child: const Text('Stop'),
+                ),
+                TextButton(
+                  onPressed: recording ? _cancelInterviewAudioRecording : null,
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _startTrialRawSubscriptions(TrialRecorderService recorder) {
@@ -1229,6 +1489,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_audioEffectiveBpmSubscription?.cancel());
     unawaited(_audioStateSubscription?.cancel());
     unawaited(_audioController?.dispose());
+    unawaited(_interviewAudioSub?.cancel());
+    unawaited(_interviewAudioRecorder?.dispose());
     _ppgFilter?.dispose();
     _runSessionTicker?.cancel();
     _runSessionController?.dispose();
@@ -1773,15 +2035,17 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                 case 'participant':
                   _openSettings();
                   break;
-                case 'export':
-                  showDialog(
-                    context: context,
-                    builder: (_) => AlertDialog(
-                      title: const Text('Export / share'),
-                      content: const Text('Planned for Cycle 7'),
-                    ),
-                  );
-                  break;
+                //TODO: re-enable export/share when implemented
+                //                
+                // case 'export':
+                //   showDialog(
+                //     context: context,
+                //     builder: (_) => AlertDialog(
+                //       title: const Text('Export / share'),
+                //       content: const Text('Planned for Cycle 7'),
+                //     ),
+                //   );
+                //   break;
                 case 'debug':
                   // toggle debug/test mode
                   if (_runSessionController?.state.started == true) {
@@ -1858,6 +2122,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     Stream<CadenceReading>? cadenceReadingStream,
     Stream<SelectedHeartRateReading>? selectedHeartRateStream,
   ) {
+    final TrialInterviewAudioMetadata? interviewAudioState =
+        _currentInterviewAudioMetadata();
+    final bool interviewAudioRecording =
+        interviewAudioState?.status == TrialInterviewAudioStatus.recording;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
       children: [
@@ -1892,6 +2161,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             profileSettings: _settings,
             debugMode: _debugSessionMode,
             onNewSession: _handleNewSession,
+            canCompleteSession: !interviewAudioRecording,
             externalQuestionnaireUrl:
                 _trialExternalQuestionnaireStatus?.generatedUrl,
             externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
@@ -1901,6 +2171,18 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             onSkipExternalQuestionnaire: _skipExternalQuestionnaire,
             onCompleteSession: _completeTrialSession,
           ),
+          if (_settings.interviewAudioEnabled &&
+              (interviewAudioState != null &&
+                  (_runSessionController?.currentPhase ==
+                          RunSessionPhase.feedback ||
+                      _runSessionController?.currentPhase ==
+                          RunSessionPhase.completed ||
+                      _runSessionController?.currentPhase ==
+                          RunSessionPhase.earlyStopped ||
+                      interviewAudioRecording))) ...[
+            const SizedBox(height: 8),
+            _buildInterviewAudioCard(context, interviewAudioState),
+          ],
           const SizedBox(height: 8),
           Builder(
             builder: (context) {

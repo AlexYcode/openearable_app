@@ -21,6 +21,7 @@ class RunSessionCard extends StatefulWidget {
   final VoidCallback? onNewSession;
   final String? externalQuestionnaireUrl;
   final TrialExternalQuestionnaireStatus? externalQuestionnaireStatus;
+  final bool canCompleteSession;
   final Future<void> Function()? onOpenExternalQuestionnaire;
   final Future<void> Function()? onMarkExternalQuestionnaireCompleted;
   final Future<void> Function()? onSkipExternalQuestionnaire;
@@ -36,6 +37,7 @@ class RunSessionCard extends StatefulWidget {
     this.onNewSession,
     this.externalQuestionnaireUrl,
     this.externalQuestionnaireStatus,
+    this.canCompleteSession = true,
     this.onOpenExternalQuestionnaire,
     this.onMarkExternalQuestionnaireCompleted,
     this.onSkipExternalQuestionnaire,
@@ -50,8 +52,7 @@ class _RunSessionCardState extends State<RunSessionCard> {
   late StreamSubscription<RunSessionStateSnapshot> _sub;
   RunSessionStateSnapshot? _last;
   RunSessionPhase? _lastPhaseEndCuePhase;
-  final TextEditingController _feedbackTextController =
-      TextEditingController();
+  final TextEditingController _feedbackTextController = TextEditingController();
   int? _feelingScale;
   int? _feltArousalScale;
   double? _rpeCr10;
@@ -73,14 +74,12 @@ class _RunSessionCardState extends State<RunSessionCard> {
 
   bool get _inAppFeedbackEnabled =>
       widget.profileSettings.feedbackMode == TrialFeedbackMode.inApp ||
-      widget.profileSettings.feedbackMode ==
-          TrialFeedbackMode.inAppAndExternal;
+      widget.profileSettings.feedbackMode == TrialFeedbackMode.inAppAndExternal;
 
   bool get _externalFeedbackEnabled =>
       widget.profileSettings.feedbackMode ==
           TrialFeedbackMode.externalQuestionnaire ||
-      widget.profileSettings.feedbackMode ==
-          TrialFeedbackMode.inAppAndExternal;
+      widget.profileSettings.feedbackMode == TrialFeedbackMode.inAppAndExternal;
 
   TrialFeedback? _buildFeedback() {
     final String text = _feedbackTextController.text.trim();
@@ -137,8 +136,7 @@ class _RunSessionCardState extends State<RunSessionCard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(height: 24),
-        if (widget.profileSettings.feedbackMode ==
-            TrialFeedbackMode.disabled)
+        if (widget.profileSettings.feedbackMode == TrialFeedbackMode.disabled)
           const Text('Feedback disabled for this session'),
         if (_inAppFeedbackEnabled) ...[
           Text(
@@ -151,6 +149,8 @@ class _RunSessionCardState extends State<RunSessionCard> {
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Feeling scale',
+              helperText:
+                  '-5 very weak, -3 weak, -1 little weak, 0 neutral, +1 little strong, +3 strong, +5 very strong',
             ),
             items: List<DropdownMenuItem<int?>>.generate(
               11,
@@ -166,7 +166,9 @@ class _RunSessionCardState extends State<RunSessionCard> {
             initialValue: _feltArousalScale,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Felt arousal 1-6',
+              labelText: 'Felt arousal',
+              helperText:
+                  '1 low arousal (relaxation, boredom, calmness), 6 high arousal (excitement, anxiety, anger)',
             ),
             items: List<DropdownMenuItem<int?>>.generate(
               6,
@@ -183,7 +185,8 @@ class _RunSessionCardState extends State<RunSessionCard> {
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'RPE CR10',
-              // labelText: 'Borg RPE',
+              helperText:
+                  '1 very light, 2 light, 3 moderate, 4 somewhat hard, 5 hard, 6 hard, 7 very hard, 8 very hard, 9 extremely hard, 10 maximum',
             ),
             items: List<DropdownMenuItem<double?>>.generate(
               10,
@@ -510,7 +513,9 @@ class _RunSessionCardState extends State<RunSessionCard> {
                   ),
                 if (snap.phase == RunSessionPhase.feedback)
                   FilledButton(
-                    onPressed: _completingSession ? null : _completeSession,
+                    onPressed: _completingSession || !widget.canCompleteSession
+                        ? null
+                        : _completeSession,
                     child: Text(
                       _completingSession ? 'Completing...' : 'Complete Session',
                     ),
