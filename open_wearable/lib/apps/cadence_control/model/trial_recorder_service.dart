@@ -6,6 +6,7 @@ import 'trial_feedback.dart';
 import 'trial_external_questionnaire_status.dart';
 import 'trial_file_writer.dart';
 import 'trial_participant_ref.dart';
+import 'trial_interview_audio_metadata.dart';
 import 'trial_recording_state.dart';
 import 'trial_session_metadata.dart';
 import 'trial_session_summary.dart';
@@ -144,6 +145,30 @@ class TrialRecorderService {
     final TrialSessionFileLayout layout = _requireLayout();
     final TrialSessionMetadata updatedMetadata = _requireMetadata().copyWith(
       externalQuestionnaireStatus: status,
+    );
+
+    try {
+      await _fileWriter.writeJsonFile(
+        file: layout.sessionMetadataJson,
+        json: updatedMetadata.toJson(),
+      );
+      _metadata = updatedMetadata;
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> updateInterviewAudioMetadata(
+    TrialInterviewAudioMetadata metadata,
+  ) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+    final TrialSessionMetadata updatedMetadata = _requireMetadata().copyWith(
+      interviewAudioMetadata: metadata,
     );
 
     try {
