@@ -7,15 +7,19 @@ import 'cadence_reading.dart';
 
 class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
   static const double _smoothingAlpha = 0.35;
-  static const double _thresholdMadMultiplier = 3.0;
-  static const double _minimumThreshold = 0.25;
+  static const double _thresholdMadMultiplier = 3.5;
+  static const double _minimumThreshold = 0.35;
   static const double _refractorySeconds = 0.22;
   static const double _artifactGyroThresholdRadPerSec = 3.0;
-  static const double _artifactHoldSeconds = 0.30;
+  static const double _artifactHoldSeconds = 0.45;
   static const double _absoluteMinCadenceSpm = 60.0;
   static const double _absoluteMaxCadenceSpm = 260.0;
-  static const double _minCadenceSpm = 90.0;
-  static const double _maxCadenceSpm = 240.0;
+  static const double _goodCadenceMinSpm = 125.0;
+  static const double _goodCadenceMaxSpm = 215.0;
+  static const double _usableCadenceMinSpm = 90.0;
+  static const double _usableCadenceMaxSpm = 240.0;
+  static const double _goodCvThreshold = 0.10;
+  static const double _usableCvThreshold = 0.20;
   static const int _windowSeconds = 4;
   static const int _recentEventCapacity = 8;
 
@@ -29,6 +33,7 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
   int? _lastSampleTimestamp;
   int? _lastAcceptedEventTimestamp;
   int? _artifactHoldUntilTimestamp;
+  bool _artifactHoldActive = false;
 
   OptimizedEarableJerkCadenceDetector({
     required this.ticksPerSecond,
@@ -43,6 +48,7 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     _lastSampleTimestamp = null;
     _lastAcceptedEventTimestamp = null;
     _artifactHoldUntilTimestamp = null;
+    _artifactHoldActive = false;
   }
 
   @override
@@ -67,12 +73,24 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     if (gyroMagnitude != null && gyroMagnitude > _artifactGyroThresholdRadPerSec) {
       final holdUntil = sample.timestamp +
           (_artifactHoldSeconds * ticksPerSecond).round();
+      final wasHoldingArtifact = _artifactHoldActive;
       _artifactHoldUntilTimestamp =
           max(_artifactHoldUntilTimestamp ?? sample.timestamp, holdUntil);
+      _artifactHoldActive = true;
+      if (!wasHoldingArtifact) {
+        _acceptedEvents.clear();
+        _jerkSamples.clear();
+        _lastAcceptedEventTimestamp = null;
+        _lastSmoothedMagnitude = null;
+        _lastSampleTimestamp = null;
+      }
     }
 
     final inArtifactHold = _artifactHoldUntilTimestamp != null &&
         sample.timestamp <= _artifactHoldUntilTimestamp!;
+    if (!inArtifactHold) {
+      _artifactHoldActive = false;
+    }
 
     final jerk = _updateJerkState(sample.timestamp, accelMagnitude);
     if (!inArtifactHold) {
@@ -274,6 +292,8 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
 
     final cadenceSpm = 60.0 / medianIntervalSeconds;
     final cv = _coefficientOfVariation(intervals);
+    final robustSpread = _relativeMedianAbsDeviation(intervals);
+    final spread = max(cv, robustSpread);
     final artifactActive = _artifactHoldUntilTimestamp != null &&
         timestamp <= _artifactHoldUntilTimestamp!;
 
@@ -282,11 +302,11 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
         : _classifyQuality(
             cadenceSpm: cadenceSpm,
             eventCount: _acceptedEvents.length,
-            cv: cv,
+            spread: spread,
           );
 
-    final periodicityScore = (1 - (cv / 0.35)).clamp(0.0, 1.0);
-    final peakAgreementErrorSpm = cadenceSpm * cv;
+    final periodicityScore = (1 - (spread / 0.20)).clamp(0.0, 1.0);
+    final peakAgreementErrorSpm = cadenceSpm * spread;
 
     return CadenceReading(
       stepsPerMinute: cadenceSpm,
@@ -318,9 +338,9 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
   CadenceQuality _classifyQuality({
     required double cadenceSpm,
     required int eventCount,
-    required double cv,
+    required double spread,
   }) {
-    if (eventCount < 2) {
+    if (eventCount < 3) {
       return CadenceQuality.unavailable;
     }
 
@@ -328,17 +348,21 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       return CadenceQuality.poor;
     }
 
+    if (_artifactHoldActive) {
+      return CadenceQuality.poor;
+    }
+
     if (eventCount >= 5 &&
-        cadenceSpm >= 120.0 &&
-        cadenceSpm <= 220.0 &&
-        cv <= 0.12) {
+        cadenceSpm >= _goodCadenceMinSpm &&
+        cadenceSpm <= _goodCadenceMaxSpm &&
+        spread <= _goodCvThreshold) {
       return CadenceQuality.good;
     }
 
     if (eventCount >= 3 &&
-        cadenceSpm >= _minCadenceSpm &&
-        cadenceSpm <= _maxCadenceSpm &&
-        cv <= 0.25) {
+        cadenceSpm >= _usableCadenceMinSpm &&
+        cadenceSpm <= _usableCadenceMaxSpm &&
+        spread <= _usableCvThreshold) {
       return CadenceQuality.fair;
     }
 
@@ -358,6 +382,24 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
             .reduce((a, b) => a + b) /
         values.length;
     return sqrt(variance) / meanValue;
+  }
+
+  double _relativeMedianAbsDeviation(List<double> values) {
+    if (values.length < 2) {
+      return 0.0;
+    }
+    final medianValue = _median(values);
+    if (!medianValue.isFinite || medianValue <= 0) {
+      return 0.0;
+    }
+    final deviations = values
+        .map((value) => (value - medianValue).abs())
+        .toList(growable: false);
+    final mad = _median(deviations);
+    if (!mad.isFinite || mad <= 0) {
+      return 0.0;
+    }
+    return mad / medianValue;
   }
 
   double _signalActivityLevel(double? currentJerk) {
