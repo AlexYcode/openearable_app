@@ -46,12 +46,12 @@ void main() {
   });
 
   group('AudioTrackCatalog', () {
-    test('contains 11 total tracks', () {
-      expect(AudioTrackCatalog.allTracks.length, 11);
+    test('contains 14 total tracks', () {
+      expect(AudioTrackCatalog.allTracks.length, 14);
     });
 
     test('tracks are grouped by BPM', () {
-      final bpms = {120, 140, 160, 180, 200};
+      final bpms = {100, 120, 140, 160, 180, 200};
       final catalogBpms =
           AudioTrackCatalog.allTracks.map((t) => t.baseBpm).toSet();
       expect(catalogBpms, bpms);
@@ -60,13 +60,13 @@ void main() {
     test('120 BPM group has correct tracks', () {
       final tracks120 =
           AudioTrackCatalog.allTracks.where((t) => t.baseBpm == 120).toList();
-      expect(tracks120.length, 2);
+      expect(tracks120.length, 3);
     });
 
     test('140 BPM group has correct tracks', () {
       final tracks140 =
           AudioTrackCatalog.allTracks.where((t) => t.baseBpm == 140).toList();
-      expect(tracks140.length, 3);
+      expect(tracks140.length, 4);
     });
 
     test('160 BPM group has correct tracks', () {
@@ -84,7 +84,7 @@ void main() {
     test('200 BPM group has correct tracks', () {
       final tracks200 =
           AudioTrackCatalog.allTracks.where((t) => t.baseBpm == 200).toList();
-      expect(tracks200.length, 2);
+      expect(tracks200.length, 3);
     });
 
     test('all asset paths are unique', () {
@@ -236,7 +236,7 @@ void main() {
 
     test('returns 200 BPM group', () {
       final tracks = AudioTrackCatalog.tracksByBpm(200);
-      expect(tracks.length, 2);
+      expect(tracks.length, 3);
       expect(tracks.every((t) => t.baseBpm == 200), true);
     });
 

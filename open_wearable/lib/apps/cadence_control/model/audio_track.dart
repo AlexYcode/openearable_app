@@ -39,6 +39,7 @@ class AudioTrack {
 abstract final class AudioTrackCatalog {
   /// All available tracks.
   static final List<AudioTrack> allTracks = [
+    ..._tracks100bpm,
     ..._tracks120bpm,
     ..._tracks140bpm,
     ..._tracks160bpm,
@@ -46,12 +47,32 @@ abstract final class AudioTrackCatalog {
     ..._tracks200bpm,
   ];
 
-  /// 120 BPM base tempo tracks (2 available).
+  /// 100 BPM base tempo tracks (2 available).
+  static final List<AudioTrack> _tracks100bpm = [
+    AudioTrack(
+      id: 'welcome_loop_100',
+      assetPath:
+          'lib/apps/cadence_control/assets/audiofiles/100bpm_litesaturation-welcome-100-bpm-loop-13371.mp3',
+      baseBpm: 100,
+      displayName: 'Welcome Loop (100 BPM)',
+      licenseNote: 'LiteSaturation - freesound.org #13371',
+    ),
+    AudioTrack(
+      id: 'appeal_100',
+      assetPath:
+          'lib/apps/cadence_control/assets/audiofiles/100bpm_phantasticbeats-appeal-100-bpm-108766.mp3',
+      baseBpm: 100,
+      displayName: 'Appeal (100 BPM)',
+      licenseNote: 'phantasticbeats - freesound.org #108766',
+    ),
+  ];
+
+  /// 120 BPM base tempo tracks (3 available).
   static final List<AudioTrack> _tracks120bpm = [
     AudioTrack(
       id: 'vintage_rock_120',
       assetPath:
-          'lib/apps/cadence_control/assets/audiofiles/120bpm_alban_gogh-vintage-rock-drums-120-bpm-204717.mp3',
+          'lib/apps/cadence_control/assets/audiofiles/120bpm_alban_gogh-vintage-rock-drums-120-bpm-204717_.mp3',
       baseBpm: 120,
       displayName: 'Vintage Rock Drums (120 BPM)',
       licenseNote: 'Alban Gogh - freesound.org #204717',
@@ -59,14 +80,22 @@ abstract final class AudioTrackCatalog {
     AudioTrack(
       id: 'infinity_120',
       assetPath:
-          'lib/apps/cadence_control/assets/audiofiles/120bpm_dcpixelwelt-the-infinity-120-bpm-d-major-13108.mp3',
+          'lib/apps/cadence_control/assets/audiofiles/120bpm_dcpixelwelt-the-infinity-120-bpm-d-major-13108_.mp3',
       baseBpm: 120,
       displayName: 'The Infinity (120 BPM)',
       licenseNote: 'dcpixelwelt - freesound.org #13108',
     ),
+    AudioTrack(
+      id: 'epic_sax_guy_120',
+      assetPath:
+          'lib/apps/cadence_control/assets/audiofiles/120bpm_epic-sax-guy_edit.mp3',
+      baseBpm: 120,
+      displayName: 'Epic Sax Guy (120 BPM)',
+      licenseNote: 'Epic Sax Guy - YouTube',
+    ),
   ];
 
-  /// 140 BPM base tempo tracks (3 available).
+  /// 140 BPM base tempo tracks (4 available).
   static final List<AudioTrack> _tracks140bpm = [
     AudioTrack(
       id: 'drums_percussion_140',
@@ -91,6 +120,14 @@ abstract final class AudioTrackCatalog {
       baseBpm: 140,
       displayName: 'Commercial Trap Loop (140 BPM)',
       licenseNote: 'onu23 - freesound.org #344805',
+    ),
+    AudioTrack(
+      id: 'epic_sax_guy_140',
+      assetPath:
+          'lib/apps/cadence_control/assets/audiofiles/140bpm_epic-sax-guy_edit.mp3',
+      baseBpm: 140,
+      displayName: 'Epic Sax Guy (140 BPM)',
+      licenseNote: 'Epic Sax Guy - YouTube',
     ),
   ];
 
@@ -148,6 +185,14 @@ abstract final class AudioTrackCatalog {
       id: 'sus_coeur_200',
       assetPath:
           'lib/apps/cadence_control/assets/audiofiles/200bpm_sounduniversestudio-sus-coeur-de-feu-200-bpm-french-edm-frenchcore-239086.mp3',
+      baseBpm: 200,
+      displayName: 'Sus Cœur de Feu (French EDM, 200 BPM)',
+      licenseNote: 'sounduniversestudio - freesound.org #239086',
+    ),
+    AudioTrack(
+      id: 'sus_coeur_200_v3',
+      assetPath:
+          'lib/apps/cadence_control/assets/audiofiles/200bpm_sounduniversestudio-sus-coeur-de-feu-200-bpm-french-edm-frenchcore-239086_v3.mp3',
       baseBpm: 200,
       displayName: 'Sus Cœur de Feu (French EDM, 200 BPM)',
       licenseNote: 'sounduniversestudio - freesound.org #239086',
