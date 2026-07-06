@@ -9,8 +9,8 @@ void main() {
       gender: AthleteGender.other,
     );
 
-    expect(settings.feedbackMode, TrialFeedbackMode.inApp);
-    expect(settings.feedbackMode.serializedLabel, 'in_app');
+    expect(settings.feedbackMode, TrialFeedbackMode.inAppAndExternal);
+    expect(settings.feedbackMode.serializedLabel, 'in_app_and_external');
   });
 
   test('disabled feedback serializes and deserializes', () {

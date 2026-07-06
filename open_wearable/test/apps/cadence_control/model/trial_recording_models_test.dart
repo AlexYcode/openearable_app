@@ -66,6 +66,16 @@ void main() {
         sessionId: 'S1',
         condition: 'adaptiveContinuous',
         age: 30,
+        heightCm: 178.5,
+        weightKg: 72.3,
+        restingHeartRateBpm: 54,
+        measuredHrMaxSource: 'lab',
+        usuallyRunsWithMusic: true,
+        weatherCondition: 'sunny',
+        ambientTemperatureIfAvailable: 21.5,
+        windSpeedKmh: 8,
+        surface: 'forest',
+        targetHeartRateZone: 'zone4',
         createdAtUtc: DateTime.utc(2026, 6, 1, 12),
       );
 
@@ -153,6 +163,16 @@ void main() {
         TrialSessionMetadata.fromJson(metadata.toJson()).sessionId,
         metadata.sessionId,
       );
+      final roundtripMetadata =
+          TrialSessionMetadata.fromJson(metadata.toJson());
+      expect(roundtripMetadata.heightCm, 178.5);
+      expect(roundtripMetadata.weightKg, 72.3);
+      expect(roundtripMetadata.restingHeartRateBpm, 54);
+      expect(roundtripMetadata.measuredHrMaxSource, 'lab');
+      expect(roundtripMetadata.usuallyRunsWithMusic, isTrue);
+      expect(roundtripMetadata.weatherCondition, 'sunny');
+      expect(roundtripMetadata.windSpeedKmh, 8);
+      expect(roundtripMetadata.targetHeartRateZone, 'zone4');
       expect(
         TrialDerivedTimelineSample.fromJson(sample.toJson()).participantId,
         sample.participantId,

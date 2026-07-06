@@ -40,6 +40,8 @@
 
     <!-- internet persmission, for fetching firmware update -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- microphone permission, for recording interview audio -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

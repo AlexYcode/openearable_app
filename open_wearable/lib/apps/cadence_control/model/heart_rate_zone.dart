@@ -18,7 +18,7 @@ extension HeartRateZonePresentation on HeartRateZone {
       };
 
   String get description => switch (this) {
-        HeartRateZone.zone1 => 'below 60% HRmax',
+        HeartRateZone.zone1 => '50-60% HRmax',
         HeartRateZone.zone2 => '60-70% HRmax',
         HeartRateZone.zone3 => '70-80% HRmax',
         HeartRateZone.zone4 => '80-90% HRmax',
@@ -26,7 +26,7 @@ extension HeartRateZonePresentation on HeartRateZone {
       };
 
   double get lowerPercentage => switch (this) {
-        HeartRateZone.zone1 => 0.0,
+        HeartRateZone.zone1 => 0.50,
         HeartRateZone.zone2 => 0.60,
         HeartRateZone.zone3 => 0.70,
         HeartRateZone.zone4 => 0.80,

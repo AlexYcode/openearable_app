@@ -25,9 +25,19 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _participantIdController;
   late final TextEditingController _ageController;
+  late final TextEditingController _heightController;
+  late final TextEditingController _weightController;
+  late final TextEditingController _restingHeartRateController;
   late final TextEditingController _measuredMaxHeartRateController;
+  late HrMaxMeasurementSource? _measuredHrMaxSource;
+  late bool _usuallyRunsWithMusic;
   late final TextEditingController _weeklyRunningKmController;
   late final TextEditingController _manualTargetHeartRateController;
+  late HeartRateZone _targetHeartRateZone;
+  late WeatherCondition? _weatherCondition;
+  late final TextEditingController _temperatureController;
+  late final TextEditingController _windSpeedController;
+  late RunningSurface? _runningSurface;
   late final TextEditingController _manualTempoController;
   late AthleteGender _selectedGender;
   late String _selectedExperienceCategory;
@@ -71,9 +81,29 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
         widget.initialSettings.runningExperienceCategory;
     _ageController =
         TextEditingController(text: widget.initialSettings.age.toString());
+    _heightController = TextEditingController(
+      text: widget.initialSettings.heightCm?.toString() ?? '',
+    );
+    _weightController = TextEditingController(
+      text: widget.initialSettings.weightKg?.toString() ?? '',
+    );
+    _restingHeartRateController = TextEditingController(
+      text: widget.initialSettings.restingHeartRateBpm?.toString() ?? '',
+    );
     _measuredMaxHeartRateController = TextEditingController(
       text: widget.initialSettings.measuredMaxHeartRate?.toString() ?? '',
     );
+    _measuredHrMaxSource = widget.initialSettings.measuredHrMaxSource;
+    _usuallyRunsWithMusic = widget.initialSettings.usuallyRunsWithMusic;
+    _targetHeartRateZone = widget.initialSettings.targetHeartRateZone;
+    _weatherCondition = widget.initialSettings.weatherCondition;
+    _temperatureController = TextEditingController(
+      text: widget.initialSettings.ambientTemperatureCelsius?.toString() ?? '',
+    );
+    _windSpeedController = TextEditingController(
+      text: widget.initialSettings.windSpeedKmh?.toString() ?? '',
+    );
+    _runningSurface = widget.initialSettings.runningSurface;
     _weeklyRunningKmController = TextEditingController(
       text: widget.initialSettings.weeklyRunningKm.toString(),
     );
@@ -118,8 +148,12 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     final questionnaire = widget.initialSettings.externalQuestionnaireConfig;
     _feedbackMode = widget.initialSettings.feedbackMode;
     _questionnaireProvider = questionnaire.provider;
-    _questionnaireBaseUrlController =
-        TextEditingController(text: questionnaire.baseUrl ?? '');
+    _questionnaireBaseUrlController = TextEditingController(
+      text: questionnaire.baseUrl ??
+          (questionnaire.provider == ExternalQuestionnaireProvider.sosciSurvey
+              ? CadenceProfileSettings.defaultSosciSurveyBaseUrl
+              : ''),
+    );
     _questionnaireIdController =
         TextEditingController(text: questionnaire.questionnaireId ?? '');
     _questionnaireLanguageController =
@@ -127,8 +161,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _includeQuestionnaireParticipantId = questionnaire.includeParticipantId;
     _includeQuestionnaireSessionId = questionnaire.includeSessionId;
     _includeQuestionnaireCondition = questionnaire.includeCondition;
-    _includeQuestionnaireSessionSequence =
-        questionnaire.includeSessionSequence;
+    _includeQuestionnaireSessionSequence = questionnaire.includeSessionSequence;
     _interviewAudioEnabled = widget.initialSettings.interviewAudioEnabled;
   }
 
@@ -136,7 +169,12 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   void dispose() {
     _participantIdController.dispose();
     _ageController.dispose();
+    _heightController.dispose();
+    _weightController.dispose();
+    _restingHeartRateController.dispose();
     _measuredMaxHeartRateController.dispose();
+    _temperatureController.dispose();
+    _windSpeedController.dispose();
     _weeklyRunningKmController.dispose();
     _manualTargetHeartRateController.dispose();
     _manualTempoController.dispose();
@@ -158,9 +196,13 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       return value.isEmpty ? null : value;
     }
 
+    final configuredBaseUrl = optionalText(_questionnaireBaseUrlController);
     return TrialExternalQuestionnaireConfig(
       provider: _questionnaireProvider,
-      baseUrl: optionalText(_questionnaireBaseUrlController),
+      baseUrl: configuredBaseUrl ??
+          (_questionnaireProvider == ExternalQuestionnaireProvider.sosciSurvey
+              ? CadenceProfileSettings.defaultSosciSurveyBaseUrl
+              : null),
       questionnaireId: optionalText(_questionnaireIdController),
       languageCode: optionalText(_questionnaireLanguageController),
       includeParticipantId: _includeQuestionnaireParticipantId,
@@ -177,6 +219,13 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     final parsedMeasuredMaxHeartRate = int.tryParse(
       _measuredMaxHeartRateController.text.trim(),
     );
+    final parsedHeight = double.tryParse(_heightController.text.trim());
+    final parsedWeight = double.tryParse(_weightController.text.trim());
+    final parsedRestingHeartRate =
+        int.tryParse(_restingHeartRateController.text.trim());
+    final parsedTemperature =
+        double.tryParse(_temperatureController.text.trim());
+    final parsedWindSpeed = double.tryParse(_windSpeedController.text.trim());
     final parsedWeeklyRunningKm = double.tryParse(
       _weeklyRunningKmController.text.trim(),
     );
@@ -193,11 +242,21 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
           : participantId,
       age: parsedAge,
       gender: _selectedGender,
+      heightCm: parsedHeight,
+      weightKg: parsedWeight,
+      restingHeartRateBpm: parsedRestingHeartRate,
       measuredMaxHeartRate: parsedMeasuredMaxHeartRate,
+      measuredHrMaxSource: _measuredHrMaxSource,
+      usuallyRunsWithMusic: _usuallyRunsWithMusic,
       weeklyRunningKm:
           parsedWeeklyRunningKm ?? widget.initialSettings.weeklyRunningKm,
       runningExperienceCategory: _selectedExperienceCategory,
       manualTargetHeartRateBpm: parsedManualTargetHeartRate,
+      targetHeartRateZone: _targetHeartRateZone,
+      weatherCondition: _weatherCondition,
+      ambientTemperatureCelsius: parsedTemperature,
+      windSpeedKmh: parsedWindSpeed,
+      runningSurface: _runningSurface,
       manualTempoStepBpm: parsedManualTempo,
       sessionWarmupDurationSeconds: _selectedWarmupSeconds,
       sessionTargetRunDurationSeconds: _selectedTargetRunSeconds,
@@ -243,6 +302,22 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
         _measuredMaxHeartRateController.text.trim().isEmpty
             ? null
             : int.parse(_measuredMaxHeartRateController.text.trim());
+    final parsedHeight = _heightController.text.trim().isEmpty
+        ? null
+        : double.parse(_heightController.text.trim());
+    final parsedWeight = _weightController.text.trim().isEmpty
+        ? null
+        : double.parse(_weightController.text.trim());
+    final parsedRestingHeartRate =
+        _restingHeartRateController.text.trim().isEmpty
+            ? null
+            : int.parse(_restingHeartRateController.text.trim());
+    final parsedTemperature = _temperatureController.text.trim().isEmpty
+        ? null
+        : double.parse(_temperatureController.text.trim());
+    final parsedWindSpeed = _windSpeedController.text.trim().isEmpty
+        ? null
+        : double.parse(_windSpeedController.text.trim());
     final parsedWeeklyRunningKm =
         double.parse(_weeklyRunningKmController.text.trim());
     final parsedManualTargetHeartRate =
@@ -255,10 +330,20 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       participantId: participantId,
       age: parsedAge,
       gender: _selectedGender,
+      heightCm: parsedHeight,
+      weightKg: parsedWeight,
+      restingHeartRateBpm: parsedRestingHeartRate,
       measuredMaxHeartRate: parsedMeasuredMaxHeartRate,
+      measuredHrMaxSource: _measuredHrMaxSource,
+      usuallyRunsWithMusic: _usuallyRunsWithMusic,
       weeklyRunningKm: parsedWeeklyRunningKm,
       runningExperienceCategory: _selectedExperienceCategory,
       manualTargetHeartRateBpm: parsedManualTargetHeartRate,
+      targetHeartRateZone: _targetHeartRateZone,
+      weatherCondition: _weatherCondition,
+      ambientTemperatureCelsius: parsedTemperature,
+      windSpeedKmh: parsedWindSpeed,
+      runningSurface: _runningSurface,
       manualTempoStepBpm: parsedManualTempo,
       sessionWarmupDurationSeconds: _selectedWarmupSeconds,
       sessionTargetRunDurationSeconds: _selectedTargetRunSeconds,
@@ -355,7 +440,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final previewSettings = _previewSettings();
-    final targetZone = defaultTargetHeartRateZone;
+    final targetZone = previewSettings.targetHeartRateZone;
     final activeMaxHeartRate = previewSettings.effectiveMaxHeartRate;
 
     return PlatformScaffold(
@@ -430,6 +515,40 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
+                  controller: _heightController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Height (optional)',
+                    suffixText: 'cm',
+                  ),
+                  validator:
+                      CadenceProfileSettings.validateOptionalPositiveNumber,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _weightController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Weight (optional)',
+                    suffixText: 'kg',
+                  ),
+                  validator:
+                      CadenceProfileSettings.validateOptionalPositiveNumber,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _restingHeartRateController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Resting heart rate (optional)',
+                    suffixText: 'BPM',
+                  ),
+                  validator: CadenceProfileSettings.validateRestingHeartRate,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
                   controller: _measuredMaxHeartRateController,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -439,6 +558,30 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   validator:
                       CadenceProfileSettings.validateMeasuredMaxHeartRate,
                   onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<HrMaxMeasurementSource?>(
+                  initialValue: _measuredHrMaxSource,
+                  decoration: const InputDecoration(
+                    labelText: 'HRmax source (optional)',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Not specified')),
+                    DropdownMenuItem(
+                      value: HrMaxMeasurementSource.lab,
+                      child: Text('Lab'),
+                    ),
+                    DropdownMenuItem(
+                      value: HrMaxMeasurementSource.watch,
+                      child: Text('Watch'),
+                    ),
+                    DropdownMenuItem(
+                      value: HrMaxMeasurementSource.other,
+                      child: Text('Other'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _measuredHrMaxSource = value),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -457,9 +600,9 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                 DropdownButtonFormField<String>(
                   initialValue: _selectedExperienceCategory,
                   decoration: const InputDecoration(
-                    labelText: 'Running-experience category',
+                    labelText: 'Running-frequency category',
                   ),
-                  items: runningExperienceCategories
+                  items: runningFrequencyCategories
                       .map(
                         (category) => DropdownMenuItem<String>(
                           value: category,
@@ -476,6 +619,123 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                     });
                   },
                 ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<bool>(
+                  initialValue: _usuallyRunsWithMusic,
+                  decoration: const InputDecoration(
+                    labelText: 'Usually running with music?',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: true, child: Text('Yes')),
+                    DropdownMenuItem(value: false, child: Text('No')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _usuallyRunsWithMusic = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              context,
+              title: 'Environment condition',
+              children: [
+                Text(
+                  'All environment fields are optional.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<WeatherCondition?>(
+                  initialValue: _weatherCondition,
+                  decoration: const InputDecoration(labelText: 'Weather'),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Not specified')),
+                    DropdownMenuItem(
+                      value: WeatherCondition.sunny,
+                      child: Text('Sunny'),
+                    ),
+                    DropdownMenuItem(
+                      value: WeatherCondition.partlyCloudy,
+                      child: Text('Partly cloudy'),
+                    ),
+                    DropdownMenuItem(
+                      value: WeatherCondition.cloudy,
+                      child: Text('Cloudy'),
+                    ),
+                    DropdownMenuItem(
+                      value: WeatherCondition.rain,
+                      child: Text('Rain'),
+                    ),
+                    DropdownMenuItem(
+                      value: WeatherCondition.snow,
+                      child: Text('Snow'),
+                    ),
+                    DropdownMenuItem(
+                      value: WeatherCondition.other,
+                      child: Text('Other'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _weatherCondition = value),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _temperatureController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Temperature',
+                    suffixText: '°C',
+                  ),
+                  validator: (value) {
+                    final text = value?.trim() ?? '';
+                    if (text.isEmpty || double.tryParse(text) != null) {
+                      return null;
+                    }
+                    return 'Enter a valid temperature.';
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _windSpeedController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Wind speed',
+                    suffixText: 'km/h',
+                  ),
+                  validator:
+                      CadenceProfileSettings.validateOptionalNonNegativeNumber,
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<RunningSurface?>(
+                  initialValue: _runningSurface,
+                  decoration: const InputDecoration(labelText: 'Surface'),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Not specified')),
+                    DropdownMenuItem(
+                      value: RunningSurface.track,
+                      child: Text('Track'),
+                    ),
+                    DropdownMenuItem(
+                      value: RunningSurface.street,
+                      child: Text('Street'),
+                    ),
+                    DropdownMenuItem(
+                      value: RunningSurface.forest,
+                      child: Text('Forest'),
+                    ),
+                    DropdownMenuItem(
+                      value: RunningSurface.hillMountainTrail,
+                      child: Text('Hill / mountain trail'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() => _runningSurface = value),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -486,6 +746,28 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                 Text(
                   'Research target. Application-specific zone model. Not medical advice.',
                   style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<HeartRateZone>(
+                  initialValue: _targetHeartRateZone,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Target zone'),
+                  items: HeartRateZone.values
+                      .map(
+                        (zone) => DropdownMenuItem<HeartRateZone>(
+                          value: zone,
+                          child: Text(
+                            '${zone.label}  ${zone.description}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _targetHeartRateZone = value);
+                    }
+                  },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -558,8 +840,8 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   ),
                   items: CadenceRecordingFileLocation.values
                       .map(
-                        (location) => DropdownMenuItem<
-                            CadenceRecordingFileLocation>(
+                        (location) =>
+                            DropdownMenuItem<CadenceRecordingFileLocation>(
                           value: location,
                           child: Text(location.label),
                         ),
@@ -747,7 +1029,23 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   ],
                   onChanged: (value) {
                     if (value != null) {
-                      setState(() => _questionnaireProvider = value);
+                      setState(() {
+                        _questionnaireProvider = value;
+                        if (value ==
+                                ExternalQuestionnaireProvider.sosciSurvey &&
+                            _questionnaireBaseUrlController.text
+                                .trim()
+                                .isEmpty) {
+                          _questionnaireBaseUrlController.text =
+                              CadenceProfileSettings.defaultSosciSurveyBaseUrl;
+                        } else if (value ==
+                                ExternalQuestionnaireProvider.customUrl &&
+                            _questionnaireBaseUrlController.text.trim() ==
+                                CadenceProfileSettings
+                                    .defaultSosciSurveyBaseUrl) {
+                          _questionnaireBaseUrlController.clear();
+                        }
+                      });
                     }
                   },
                 ),
@@ -823,7 +1121,6 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Enable interview audio'),
-                  subtitle: const Text('Recorder support is a separate pass.'),
                   value: _interviewAudioEnabled,
                   onChanged: (value) =>
                       setState(() => _interviewAudioEnabled = value),
@@ -850,7 +1147,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
             const SizedBox(height: 12),
             _sectionCard(
               context,
-              title: 'Adaptive controller (Cycle 6)',
+              title: 'Adaptive controller',
               children: [
                 DropdownButtonFormField<AdaptiveControlMethod>(
                   initialValue: _adaptiveMethod,

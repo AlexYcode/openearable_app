@@ -132,6 +132,32 @@ class _RunSessionCardState extends State<RunSessionCard> {
 
   Widget _buildFeedbackControls(BuildContext context) {
     final status = widget.externalQuestionnaireStatus;
+    final Map<int, String> feelingLabels = {
+      -5: 'very weak',
+      -3: 'weak',
+      -1: 'little weak',
+      0: 'neutral',
+      1: 'little strong',
+      3: 'strong',
+      5: 'very strong',
+    };
+    final Map<int, String> arousalLabels = {
+      1: 'low arousal (relaxation, calmness)',
+      6: 'high arousal (excitement, anxiety)',
+    };
+    final Map<int, String> rpeLabels = {
+      1: 'very light',
+      2: 'light',
+      3: 'moderate',
+      4: 'somewhat hard',
+      5: 'hard',
+      6: 'hard',
+      7: 'very hard',
+      8: 'very hard',
+      9: 'extremely hard',
+      10: 'maximum',
+    };
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -144,13 +170,14 @@ class _RunSessionCardState extends State<RunSessionCard> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 8),
-          DropdownButtonFormField<int?>(
+/*           DropdownButtonFormField<int?>(
             initialValue: _feelingScale,
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Feeling scale',
               helperText:
-                  '-5 very weak, -3 weak, -1 little weak, 0 neutral, +1 little strong, +3 strong, +5 very strong',
+                  // '-5 very weak, -3 weak, -1 little weak, 0 neutral, +1 little strong, +3 strong, +5 very strong',
+                  '-5 very weak, +5 very strong',
             ),
             items: List<DropdownMenuItem<int?>>.generate(
               11,
@@ -160,15 +187,38 @@ class _RunSessionCardState extends State<RunSessionCard> {
               ),
             ),
             onChanged: (value) => setState(() => _feelingScale = value),
-          ),
-          const SizedBox(height: 8),
+          ), */
+
           DropdownButtonFormField<int?>(
+            initialValue: _feelingScale,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Feeling scale',
+              helperText: '-5 very weak, +5 very strong',
+            ),
+            items: List<DropdownMenuItem<int?>>.generate(
+              11,
+              (index) {
+                final value = index - 5;
+                final label = feelingLabels[value] ?? '';
+                return DropdownMenuItem<int?>(
+                  value: value,
+                  child: Text('$value $label'),
+                );
+              },
+            ),
+            onChanged: (value) => setState(() => _feelingScale = value),
+          ),
+
+          const SizedBox(height: 8),
+/*           DropdownButtonFormField<int?>(
             initialValue: _feltArousalScale,
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Felt arousal',
               helperText:
-                  '1 low arousal (relaxation, boredom, calmness), 6 high arousal (excitement, anxiety, anger)',
+                  // '1 low arousal (relaxation, boredom, calmness), 6 high arousal (excitement, anxiety, anger)',
+                  '1 low arousal (relaxation, etc), 6 high arousal (excitement, etc)',
             ),
             items: List<DropdownMenuItem<int?>>.generate(
               6,
@@ -178,15 +228,38 @@ class _RunSessionCardState extends State<RunSessionCard> {
               ),
             ),
             onChanged: (value) => setState(() => _feltArousalScale = value),
+          ), */
+
+          DropdownButtonFormField<int?>(
+            initialValue: _feltArousalScale,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Felt arousal',
+              helperText: '1 low arousal, 6 high arousal',
+            ),
+            items: List<DropdownMenuItem<int?>>.generate(
+              6,
+              (index) {
+                final value = index + 1;
+                final label = arousalLabels[value] ?? '';
+                return DropdownMenuItem<int?>(
+                  value: value,
+                  child: Text('$value $label'),
+                );
+              },
+            ),
+            onChanged: (value) => setState(() => _feltArousalScale = value),
           ),
+
           const SizedBox(height: 8),
-          DropdownButtonFormField<double?>(
+/*           DropdownButtonFormField<double?>(
             initialValue: _rpeCr10,
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'RPE CR10',
               helperText:
-                  '1 very light, 2 light, 3 moderate, 4 somewhat hard, 5 hard, 6 hard, 7 very hard, 8 very hard, 9 extremely hard, 10 maximum',
+                  // '1 very light, 2 light, 3 moderate, 4 somewhat hard, 5 hard, 6 hard, 7 very hard, 8 very hard, 9 extremely hard, 10 maximum',
+                  '1 very light,3 moderate,5 hard,8 very hard,10 maximum',
             ),
             items: List<DropdownMenuItem<double?>>.generate(
               10,
@@ -196,13 +269,35 @@ class _RunSessionCardState extends State<RunSessionCard> {
               ),
             ),
             onChanged: (value) => setState(() => _rpeCr10 = value),
+          ), */
+
+          DropdownButtonFormField<double?>(
+            initialValue: _rpeCr10,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'RPE CR10',
+              helperText: '1 very light, 3 moderate, 5 hard, 8 very hard, 10 maximum',
+            ),
+            items: List<DropdownMenuItem<double?>>.generate(
+              10,
+              (index) {
+                final value = index + 1;
+                final label = rpeLabels[value] ?? '';
+                return DropdownMenuItem<double?>(
+                  value: value.toDouble(),
+                  child: Text('$value $label'),
+                );
+              },
+            ),
+            onChanged: (value) => setState(() => _rpeCr10 = value),
           ),
+
           const SizedBox(height: 8),
           TextField(
             controller: _feedbackTextController,
-            maxLines: 3,
+            maxLines: 2,
             decoration: const InputDecoration(
-              labelText: 'Feedback text',
+              labelText: 'Mailadress for results & future studies (optional)',
             ),
           ),
         ],
@@ -370,7 +465,7 @@ class _RunSessionCardState extends State<RunSessionCard> {
     }
 
     final participant = widget.profileSettings.participantId;
-    final zone = defaultTargetHeartRateZone;
+    final zone = widget.profileSettings.targetHeartRateZone;
     final centerBpm = zone
         .targetCenterBpm(widget.profileSettings.effectiveMaxHeartRate)
         .round();

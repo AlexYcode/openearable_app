@@ -823,17 +823,25 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       conditionOrderPosition: null,
       age: _settings.age,
       genderCategory: _settings.gender.name,
+      heightCm: _settings.heightCm,
+      weightKg: _settings.weightKg,
+      restingHeartRateBpm: _settings.restingHeartRateBpm,
       enteredHrMax: _settings.measuredMaxHeartRate,
       estimatedHrMax: _settings.estimatedMaxHeartRate,
       usedHrMax: _settings.effectiveMaxHeartRate,
       hrMaxSource: _settings.hrMaxSource.serializedLabel,
+      measuredHrMaxSource: _settings.measuredHrMaxSource?.name,
+      usuallyRunsWithMusic: _settings.usuallyRunsWithMusic,
       weeklyRunningKm: _settings.weeklyRunningKm,
       runningExperienceCategory: _settings.runningExperienceCategory,
       treadmillOrOutdoor: null,
       routeIdOrTreadmillId: null,
-      surface: null,
-      ambientTemperatureIfAvailable: null,
+      surface: _settings.runningSurface?.name,
+      ambientTemperatureIfAvailable: _settings.ambientTemperatureCelsius,
+      weatherCondition: _settings.weatherCondition?.name,
+      windSpeedKmh: _settings.windSpeedKmh,
       weatherNoteIfOutdoor: null,
+      targetHeartRateZone: _settings.targetHeartRateZone.name,
       warmupDuration: _settings.sessionWarmupDurationSeconds,
       targetDuration: _settings.sessionTargetRunDurationSeconds,
       cooldownDuration: _settings.sessionCooldownGuidanceSeconds,
@@ -856,6 +864,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             _settings.recordingFileLocation.serializedLabel,
         'target_hr_low': target.low,
         'target_hr_high': target.high,
+        'target_heart_rate_zone': _settings.targetHeartRateZone.name,
       },
       audioSettingsSnapshot: <String, dynamic>{
         'track_id': _currentAudioTrack?.id,
@@ -1569,7 +1578,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       );
     }
 
-    final zone = defaultTargetHeartRateZone;
+    final zone = _settings.targetHeartRateZone;
     final effectiveMaxHeartRate = _settings.effectiveMaxHeartRate;
     final low = zone.lowerBpmBound(effectiveMaxHeartRate) - margin;
     final high = (zone.upperBpmBound(effectiveMaxHeartRate) ??
@@ -1850,7 +1859,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   }
 
   Widget _researchTargetCard(BuildContext context) {
-    final targetZone = defaultTargetHeartRateZone;
+    final targetZone = _settings.targetHeartRateZone;
     final effectiveMaxHeartRate = _settings.effectiveMaxHeartRate;
     final manualOverride = _settings.manualTargetHeartRateBpm;
     final targetCenterBpm = targetZone.targetCenterBpm(effectiveMaxHeartRate);
@@ -2036,7 +2045,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                   _openSettings();
                   break;
                 //TODO: re-enable export/share when implemented
-                //                
+                //
                 // case 'export':
                 //   showDialog(
                 //     context: context,
@@ -2076,8 +2085,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                     builder: (_) => AlertDialog(
                       title: const Text('About'),
                       content: const Text(
-                        'Research prototype. Not a medical device. Use under supervision.',
-                      ),
+                        'Research prototype. Not a medical device. Use under supervision.'
+                        'Uses sound assets from following artists from Freesound.org under their respective licenses:'
+                        'Alban Gogh, dcpixelwelt, ceton, kamhunt, onu23, looksmusic, thisisbeatkitchen, topsecretmusicnetwork, beetpro, sounduniversestudio',
+                        ),
                     ),
                   );
                   break;
@@ -2090,12 +2101,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               //   value: 'participant',
               //   child: Text('Participant setup'),
               // ),
-              PopupMenuItem(value: 'export', child: Text('Export/share')),
+              // PopupMenuItem(value: 'export', child: Text('Export/share')),
               PopupMenuItem(value: 'debug', child: Text('Debug/test mode')),
-              // PopupMenuItem(
-              //   value: 'about',
-              //   child: Text('About / research disclaimer'),
-              // ),
+              PopupMenuItem(
+                value: 'about',
+                child: Text('About / research disclaimer'),
+              ),
             ],
             icon: const Icon(Icons.more_vert_rounded),
           ),
@@ -2198,6 +2209,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               );
             },
           ),
+          const SizedBox(height: 8),
           if (_settings.showAdaptiveDebug)
             Card(
               child: Padding(
@@ -2257,6 +2269,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               ),
             ),
         ],
+        const SizedBox(height: 8),
         _CadenceCard(
           cadenceStream: cadenceReadingStream,
           hasAccelerometer: widget.accelerometerSensor != null,

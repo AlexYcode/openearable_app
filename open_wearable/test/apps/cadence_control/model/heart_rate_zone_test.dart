@@ -19,6 +19,16 @@ void main() {
     expect(HeartRateZone.zone3.targetCenterBpm(190), 142.5);
   });
 
+  test('Zone 1 spans 50-60% HRmax with a 55% center', () {
+    expect(HeartRateZone.zone1.lowerPercentage, 0.50);
+    expect(HeartRateZone.zone1.upperPercentage, 0.60);
+    expect(HeartRateZone.zone1.percentageRangeLabel(), '50%-60% HRmax');
+    expect(HeartRateZone.zone1.lowerBpmBound(200), 100);
+    expect(HeartRateZone.zone1.upperBpmBound(200), 120);
+    expect(HeartRateZone.zone1.targetCenterBpm(200), 110);
+    expect(HeartRateZone.zone1.bpmRangeLabel(200), '100-120 BPM');
+  });
+
   test('zone classification boundary cases', () {
     const hrmax = 200;
 
