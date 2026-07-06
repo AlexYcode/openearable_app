@@ -4,6 +4,13 @@ import 'trial_feedback_mode.dart';
 import 'run_session_config.dart';
 import 'adaptive_tempo_config.dart';
 import 'controller_hr_source_priority.dart';
+import 'heart_rate_zone.dart';
+
+enum HrMaxMeasurementSource { lab, watch, other }
+
+enum WeatherCondition { sunny, partlyCloudy, cloudy, rain, snow, other }
+
+enum RunningSurface { track, street, forest, hillMountainTrail }
 
 enum AthleteGender {
   female,
@@ -11,11 +18,11 @@ enum AthleteGender {
   other,
 }
 
-const List<String> runningExperienceCategories = <String>[
-  'beginner',
-  'recreational',
-  'regular',
-  'experienced',
+const List<String> runningFrequencyCategories = <String>[
+  'once/week', // beginner
+  '2-3 times/week', // recreational
+  '4-5 times/week', // regular
+  '>5 times/week', // experienced
 ];
 
 enum HrMaxSource {
@@ -36,8 +43,7 @@ enum CadenceRecordingFileLocation {
   temporaryDirectory,
 }
 
-extension CadenceRecordingFileLocationLabel
-    on CadenceRecordingFileLocation {
+extension CadenceRecordingFileLocationLabel on CadenceRecordingFileLocation {
   String get serializedLabel => switch (this) {
         CadenceRecordingFileLocation.platformDefault => 'platform_default',
         CadenceRecordingFileLocation.appDocuments => 'app_documents',
@@ -46,10 +52,8 @@ extension CadenceRecordingFileLocationLabel
       };
 
   String get label => switch (this) {
-        CadenceRecordingFileLocation.platformDefault =>
-          'Auto (recommended)',
-        CadenceRecordingFileLocation.appDocuments =>
-          'App documents (internal)',
+        CadenceRecordingFileLocation.platformDefault => 'Auto (recommended)',
+        CadenceRecordingFileLocation.appDocuments => 'App documents (internal)',
         CadenceRecordingFileLocation.temporaryDirectory =>
           'Temporary directory',
       };
@@ -57,16 +61,28 @@ extension CadenceRecordingFileLocationLabel
 
 class CadenceProfileSettings {
   static const String defaultParticipantId = 'participant-001';
-  static const String defaultRunningExperienceCategory = 'recreational';
+  static const String defaultSosciSurveyBaseUrl =
+      'https://soscisurvey.scc.kit.edu/cadence/';
+  static const String defaultRunningExperienceCategory = 'once/week';
   static const Object _unset = Object();
 
   final String participantId;
   final int age;
   final AthleteGender gender;
+  final double? heightCm;
+  final double? weightKg;
+  final int? restingHeartRateBpm;
   final int? measuredMaxHeartRate;
+  final HrMaxMeasurementSource? measuredHrMaxSource;
+  final bool usuallyRunsWithMusic;
   final double weeklyRunningKm;
   final String runningExperienceCategory;
   final int? manualTargetHeartRateBpm;
+  final HeartRateZone targetHeartRateZone;
+  final WeatherCondition? weatherCondition;
+  final double? ambientTemperatureCelsius;
+  final double? windSpeedKmh;
+  final RunningSurface? runningSurface;
   final int manualTempoStepBpm;
   final AdaptiveControlMethod adaptiveControlMethod;
   final int hrSmoothingWindowSeconds;
@@ -93,22 +109,32 @@ class CadenceProfileSettings {
     this.participantId = defaultParticipantId,
     required this.age,
     required this.gender,
+    this.heightCm,
+    this.weightKg,
+    this.restingHeartRateBpm,
     int? measuredMaxHeartRate,
+    this.measuredHrMaxSource,
+    this.usuallyRunsWithMusic = false,
     this.weeklyRunningKm = 0,
     this.runningExperienceCategory = defaultRunningExperienceCategory,
     this.manualTargetHeartRateBpm,
+    this.targetHeartRateZone = defaultTargetHeartRateZone,
+    this.weatherCondition,
+    this.ambientTemperatureCelsius,
+    this.windSpeedKmh,
+    this.runningSurface,
     this.manualTempoStepBpm = 3,
     int? maxHeartRate,
     this.sessionWarmupDurationSeconds = 180,
-    this.sessionTargetRunDurationSeconds = 1200,
+    this.sessionTargetRunDurationSeconds = 900,
     this.sessionCooldownGuidanceSeconds = 120,
-    this.sessionCondition = StudyCondition.fixedAudio,
+    this.sessionCondition = StudyCondition.noAudio,
     this.sessionMusicDuringWarmup = false,
     this.sessionMusicDuringCooldown = false,
     this.adaptiveControlMethod = AdaptiveControlMethod.conservativeGated,
     this.hrSmoothingWindowSeconds = 25,
     this.outsideZoneMarginBpm = 5,
-    this.continuousStepPercent = 0.01,
+    this.continuousStepPercent = 0.03,
     this.jumpStepPercent = 0.06,
     this.settlingGateSeconds = 30,
     this.comfortClampPercent = 0.075,
@@ -116,33 +142,42 @@ class CadenceProfileSettings {
     this.sessionAdaptDuringCooldown = false,
     this.controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
     this.recordingFileLocation = CadenceRecordingFileLocation.platformDefault,
-    this.feedbackMode = TrialFeedbackMode.inApp,
-    this.externalQuestionnaireConfig =
-        const TrialExternalQuestionnaireConfig(
-      provider: ExternalQuestionnaireProvider.none,
+    this.feedbackMode = TrialFeedbackMode.inAppAndExternal,
+    this.externalQuestionnaireConfig = const TrialExternalQuestionnaireConfig(
+      provider: ExternalQuestionnaireProvider.sosciSurvey,
     ),
-    this.interviewAudioEnabled = false,
+    this.interviewAudioEnabled = true,
   }) : measuredMaxHeartRate = measuredMaxHeartRate ?? maxHeartRate;
 
   const CadenceProfileSettings.defaults()
       : participantId = defaultParticipantId,
-        age = 30,
+        age = 25,
         gender = AthleteGender.other,
+        heightCm = null,
+        weightKg = null,
+        restingHeartRateBpm = null,
         measuredMaxHeartRate = null,
+        measuredHrMaxSource = null,
+        usuallyRunsWithMusic = false,
         weeklyRunningKm = 0,
         runningExperienceCategory = defaultRunningExperienceCategory,
         manualTargetHeartRateBpm = null,
+        targetHeartRateZone = defaultTargetHeartRateZone,
+        weatherCondition = null,
+        ambientTemperatureCelsius = null,
+        windSpeedKmh = null,
+        runningSurface = null,
         manualTempoStepBpm = 3,
         sessionWarmupDurationSeconds = 180,
-        sessionTargetRunDurationSeconds = 1200,
+        sessionTargetRunDurationSeconds = 900,
         sessionCooldownGuidanceSeconds = 120,
-        sessionCondition = StudyCondition.fixedAudio,
+        sessionCondition = StudyCondition.noAudio,
         sessionMusicDuringWarmup = false,
         sessionMusicDuringCooldown = false,
         adaptiveControlMethod = AdaptiveControlMethod.conservativeGated,
         hrSmoothingWindowSeconds = 25,
         outsideZoneMarginBpm = 5,
-        continuousStepPercent = 0.01,
+        continuousStepPercent = 0.03,
         jumpStepPercent = 0.06,
         settlingGateSeconds = 30,
         comfortClampPercent = 0.075,
@@ -150,11 +185,11 @@ class CadenceProfileSettings {
         sessionAdaptDuringCooldown = false,
         controllerHrSourcePriority = ControllerHrSourcePriority.polarFirst,
         recordingFileLocation = CadenceRecordingFileLocation.platformDefault,
-        feedbackMode = TrialFeedbackMode.inApp,
+        feedbackMode = TrialFeedbackMode.inAppAndExternal,
         externalQuestionnaireConfig = const TrialExternalQuestionnaireConfig(
-          provider: ExternalQuestionnaireProvider.none,
+          provider: ExternalQuestionnaireProvider.sosciSurvey,
         ),
-        interviewAudioEnabled = false;
+        interviewAudioEnabled = true;
 
   static const List<int> allowedWarmupOptionsSeconds = <int>[
     120,
@@ -208,11 +243,21 @@ class CadenceProfileSettings {
     Object? participantId = _unset,
     Object? age = _unset,
     Object? gender = _unset,
+    Object? heightCm = _unset,
+    Object? weightKg = _unset,
+    Object? restingHeartRateBpm = _unset,
     Object? measuredMaxHeartRate = _unset,
+    Object? measuredHrMaxSource = _unset,
+    Object? usuallyRunsWithMusic = _unset,
     Object? maxHeartRate = _unset,
     Object? weeklyRunningKm = _unset,
     Object? runningExperienceCategory = _unset,
     Object? manualTargetHeartRateBpm = _unset,
+    Object? targetHeartRateZone = _unset,
+    Object? weatherCondition = _unset,
+    Object? ambientTemperatureCelsius = _unset,
+    Object? windSpeedKmh = _unset,
+    Object? runningSurface = _unset,
     Object? manualTempoStepBpm = _unset,
     Object? sessionWarmupDurationSeconds = _unset,
     Object? sessionTargetRunDurationSeconds = _unset,
@@ -241,11 +286,22 @@ class CadenceProfileSettings {
           : participantId as String,
       age: age == _unset ? this.age : age as int,
       gender: gender == _unset ? this.gender : gender as AthleteGender,
+      heightCm: heightCm == _unset ? this.heightCm : heightCm as double?,
+      weightKg: weightKg == _unset ? this.weightKg : weightKg as double?,
+      restingHeartRateBpm: restingHeartRateBpm == _unset
+          ? this.restingHeartRateBpm
+          : restingHeartRateBpm as int?,
       measuredMaxHeartRate: measuredMaxHeartRate != _unset
           ? measuredMaxHeartRate as int?
           : maxHeartRate != _unset
               ? maxHeartRate as int?
               : this.measuredMaxHeartRate,
+      measuredHrMaxSource: measuredHrMaxSource == _unset
+          ? this.measuredHrMaxSource
+          : measuredHrMaxSource as HrMaxMeasurementSource?,
+      usuallyRunsWithMusic: usuallyRunsWithMusic == _unset
+          ? this.usuallyRunsWithMusic
+          : usuallyRunsWithMusic as bool,
       weeklyRunningKm: weeklyRunningKm == _unset
           ? this.weeklyRunningKm
           : weeklyRunningKm as double,
@@ -255,6 +311,20 @@ class CadenceProfileSettings {
       manualTargetHeartRateBpm: manualTargetHeartRateBpm == _unset
           ? this.manualTargetHeartRateBpm
           : manualTargetHeartRateBpm as int?,
+      targetHeartRateZone: targetHeartRateZone == _unset
+          ? this.targetHeartRateZone
+          : targetHeartRateZone as HeartRateZone,
+      weatherCondition: weatherCondition == _unset
+          ? this.weatherCondition
+          : weatherCondition as WeatherCondition?,
+      ambientTemperatureCelsius: ambientTemperatureCelsius == _unset
+          ? this.ambientTemperatureCelsius
+          : ambientTemperatureCelsius as double?,
+      windSpeedKmh:
+          windSpeedKmh == _unset ? this.windSpeedKmh : windSpeedKmh as double?,
+      runningSurface: runningSurface == _unset
+          ? this.runningSurface
+          : runningSurface as RunningSurface?,
       manualTempoStepBpm: manualTempoStepBpm == _unset
           ? this.manualTempoStepBpm
           : manualTempoStepBpm as int,
@@ -309,8 +379,9 @@ class CadenceProfileSettings {
       recordingFileLocation: recordingFileLocation == _unset
           ? this.recordingFileLocation
           : recordingFileLocation as CadenceRecordingFileLocation,
-      feedbackMode:
-          feedbackMode == _unset ? this.feedbackMode : feedbackMode as TrialFeedbackMode,
+      feedbackMode: feedbackMode == _unset
+          ? this.feedbackMode
+          : feedbackMode as TrialFeedbackMode,
       externalQuestionnaireConfig: externalQuestionnaireConfig == _unset
           ? this.externalQuestionnaireConfig
           : externalQuestionnaireConfig as TrialExternalQuestionnaireConfig,
@@ -347,6 +418,32 @@ class CadenceProfileSettings {
     if (parsed == null || parsed <= 0) {
       return 'Measured HRmax must be positive.';
     }
+    return null;
+  }
+
+  static String? validateRestingHeartRate(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final parsed = int.tryParse(text);
+    if (parsed == null || parsed <= 0) {
+      return 'Resting heart rate must be positive.';
+    }
+    return null;
+  }
+
+  static String? validateOptionalPositiveNumber(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final parsed = double.tryParse(text);
+    if (parsed == null || parsed <= 0) return 'Enter a positive number.';
+    return null;
+  }
+
+  static String? validateOptionalNonNegativeNumber(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final parsed = double.tryParse(text);
+    if (parsed == null || parsed < 0) return 'Enter zero or a positive number.';
     return null;
   }
 

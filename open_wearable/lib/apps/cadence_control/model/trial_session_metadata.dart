@@ -14,17 +14,25 @@ class TrialSessionMetadata {
   final int? conditionOrderPosition;
   final int? age;
   final String? genderCategory;
+  final double? heightCm;
+  final double? weightKg;
+  final int? restingHeartRateBpm;
   final int? enteredHrMax;
   final double? estimatedHrMax;
   final int? usedHrMax;
   final String? hrMaxSource;
+  final String? measuredHrMaxSource;
+  final bool? usuallyRunsWithMusic;
   final double? weeklyRunningKm;
   final String? runningExperienceCategory;
   final String? treadmillOrOutdoor;
   final String? routeIdOrTreadmillId;
   final String? surface;
   final double? ambientTemperatureIfAvailable;
+  final String? weatherCondition;
+  final double? windSpeedKmh;
   final String? weatherNoteIfOutdoor;
+  final String? targetHeartRateZone;
   final int? warmupDuration;
   final int? targetDuration;
   final int? cooldownDuration;
@@ -53,17 +61,25 @@ class TrialSessionMetadata {
     this.conditionOrderPosition,
     this.age,
     this.genderCategory,
+    this.heightCm,
+    this.weightKg,
+    this.restingHeartRateBpm,
     this.enteredHrMax,
     this.estimatedHrMax,
     this.usedHrMax,
     this.hrMaxSource,
+    this.measuredHrMaxSource,
+    this.usuallyRunsWithMusic,
     this.weeklyRunningKm,
     this.runningExperienceCategory,
     this.treadmillOrOutdoor,
     this.routeIdOrTreadmillId,
     this.surface,
     this.ambientTemperatureIfAvailable,
+    this.weatherCondition,
+    this.windSpeedKmh,
     this.weatherNoteIfOutdoor,
+    this.targetHeartRateZone,
     this.warmupDuration,
     this.targetDuration,
     this.cooldownDuration,
@@ -93,17 +109,25 @@ class TrialSessionMetadata {
     Object? conditionOrderPosition = _unset,
     Object? age = _unset,
     Object? genderCategory = _unset,
+    Object? heightCm = _unset,
+    Object? weightKg = _unset,
+    Object? restingHeartRateBpm = _unset,
     Object? enteredHrMax = _unset,
     Object? estimatedHrMax = _unset,
     Object? usedHrMax = _unset,
     Object? hrMaxSource = _unset,
+    Object? measuredHrMaxSource = _unset,
+    Object? usuallyRunsWithMusic = _unset,
     Object? weeklyRunningKm = _unset,
     Object? runningExperienceCategory = _unset,
     Object? treadmillOrOutdoor = _unset,
     Object? routeIdOrTreadmillId = _unset,
     Object? surface = _unset,
     Object? ambientTemperatureIfAvailable = _unset,
+    Object? weatherCondition = _unset,
+    Object? windSpeedKmh = _unset,
     Object? weatherNoteIfOutdoor = _unset,
+    Object? targetHeartRateZone = _unset,
     Object? warmupDuration = _unset,
     Object? targetDuration = _unset,
     Object? cooldownDuration = _unset,
@@ -138,6 +162,11 @@ class TrialSessionMetadata {
       genderCategory: genderCategory == _unset
           ? this.genderCategory
           : genderCategory as String?,
+      heightCm: heightCm == _unset ? this.heightCm : heightCm as double?,
+      weightKg: weightKg == _unset ? this.weightKg : weightKg as double?,
+      restingHeartRateBpm: restingHeartRateBpm == _unset
+          ? this.restingHeartRateBpm
+          : restingHeartRateBpm as int?,
       enteredHrMax:
           enteredHrMax == _unset ? this.enteredHrMax : enteredHrMax as int?,
       estimatedHrMax: estimatedHrMax == _unset
@@ -146,6 +175,12 @@ class TrialSessionMetadata {
       usedHrMax: usedHrMax == _unset ? this.usedHrMax : usedHrMax as int?,
       hrMaxSource:
           hrMaxSource == _unset ? this.hrMaxSource : hrMaxSource as String?,
+      measuredHrMaxSource: measuredHrMaxSource == _unset
+          ? this.measuredHrMaxSource
+          : measuredHrMaxSource as String?,
+      usuallyRunsWithMusic: usuallyRunsWithMusic == _unset
+          ? this.usuallyRunsWithMusic
+          : usuallyRunsWithMusic as bool?,
       weeklyRunningKm: weeklyRunningKm == _unset
           ? this.weeklyRunningKm
           : weeklyRunningKm as double?,
@@ -162,9 +197,17 @@ class TrialSessionMetadata {
       ambientTemperatureIfAvailable: ambientTemperatureIfAvailable == _unset
           ? this.ambientTemperatureIfAvailable
           : ambientTemperatureIfAvailable as double?,
+      weatherCondition: weatherCondition == _unset
+          ? this.weatherCondition
+          : weatherCondition as String?,
+      windSpeedKmh:
+          windSpeedKmh == _unset ? this.windSpeedKmh : windSpeedKmh as double?,
       weatherNoteIfOutdoor: weatherNoteIfOutdoor == _unset
           ? this.weatherNoteIfOutdoor
           : weatherNoteIfOutdoor as String?,
+      targetHeartRateZone: targetHeartRateZone == _unset
+          ? this.targetHeartRateZone
+          : targetHeartRateZone as String?,
       warmupDuration: warmupDuration == _unset
           ? this.warmupDuration
           : warmupDuration as int?,
@@ -230,17 +273,25 @@ class TrialSessionMetadata {
       'condition_order_position': conditionOrderPosition,
       'age': age,
       'gender_category': genderCategory,
+      'height_cm': heightCm,
+      'weight_kg': weightKg,
+      'resting_heart_rate_bpm': restingHeartRateBpm,
       'entered_hr_max': enteredHrMax,
       'estimated_hr_max': estimatedHrMax,
       'used_hr_max': usedHrMax,
       'hr_max_source': hrMaxSource,
+      'measured_hr_max_source': measuredHrMaxSource,
+      'usually_runs_with_music': usuallyRunsWithMusic,
       'weekly_running_km': weeklyRunningKm,
       'running_experience_category': runningExperienceCategory,
       'treadmill_or_outdoor': treadmillOrOutdoor,
       'route_id_or_treadmill_id': routeIdOrTreadmillId,
       'surface': surface,
       'ambient_temperature_if_available': ambientTemperatureIfAvailable,
+      'weather_condition': weatherCondition,
+      'wind_speed_kmh': windSpeedKmh,
       'weather_note_if_outdoor': weatherNoteIfOutdoor,
+      'target_heart_rate_zone': targetHeartRateZone,
       'warmup_duration': warmupDuration,
       'target_duration': targetDuration,
       'cooldown_duration': cooldownDuration,
@@ -273,10 +324,15 @@ class TrialSessionMetadata {
       conditionOrderPosition: _toInt(json['condition_order_position']),
       age: _toInt(json['age']),
       genderCategory: json['gender_category'] as String?,
+      heightCm: _toDouble(json['height_cm']),
+      weightKg: _toDouble(json['weight_kg']),
+      restingHeartRateBpm: _toInt(json['resting_heart_rate_bpm']),
       enteredHrMax: _toInt(json['entered_hr_max']),
       estimatedHrMax: _toDouble(json['estimated_hr_max']),
       usedHrMax: _toInt(json['used_hr_max']),
       hrMaxSource: json['hr_max_source'] as String?,
+      measuredHrMaxSource: json['measured_hr_max_source'] as String?,
+      usuallyRunsWithMusic: json['usually_runs_with_music'] as bool?,
       weeklyRunningKm: _toDouble(json['weekly_running_km']),
       runningExperienceCategory: json['running_experience_category'] as String?,
       treadmillOrOutdoor: json['treadmill_or_outdoor'] as String?,
@@ -284,15 +340,17 @@ class TrialSessionMetadata {
       surface: json['surface'] as String?,
       ambientTemperatureIfAvailable:
           _toDouble(json['ambient_temperature_if_available']),
+      weatherCondition: json['weather_condition'] as String?,
+      windSpeedKmh: _toDouble(json['wind_speed_kmh']),
       weatherNoteIfOutdoor: json['weather_note_if_outdoor'] as String?,
+      targetHeartRateZone: json['target_heart_rate_zone'] as String?,
       warmupDuration: _toInt(json['warmup_duration']),
       targetDuration: _toInt(json['target_duration']),
       cooldownDuration: _toInt(json['cooldown_duration']),
       feedbackModeSnapshot: TrialFeedbackModeSerialization.fromSerializedLabel(
         json['feedback_mode_snapshot'],
       ),
-      externalQuestionnaireConfigSnapshot:
-          _toExternalQuestionnaireConfig(
+      externalQuestionnaireConfigSnapshot: _toExternalQuestionnaireConfig(
         json['external_questionnaire_config_snapshot'],
       ),
       externalQuestionnaireStatus: _toExternalQuestionnaireStatus(
