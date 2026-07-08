@@ -20,6 +20,7 @@ import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/cadence_settings_page.dart';
 import 'package:open_wearable/apps/cadence_control/widgets/rowling_chart.dart';
+import 'package:open_wearable/apps/cadence_control/widgets/session_analysis_page.dart';
 import 'package:open_wearable/models/wearable_display_group.dart';
 import 'package:open_wearable/view_models/sensor_configuration_provider.dart';
 import 'package:open_wearable/widgets/devices/devices_page.dart';
@@ -1800,6 +1801,41 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
   }
 
+  Future<void> _openSessionAnalysis() async {
+    if (_runSessionController?.state.started == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content:
+              Text('Session analysis is unavailable during an active session.'),
+        ),
+      );
+      return;
+    }
+    final baseDirectory = await _cadenceRecordingBaseDirectory();
+    if (!mounted) return;
+    final selection =
+        await Navigator.of(context).push<SessionAnalysisSelection>(
+      platformPageRoute<SessionAnalysisSelection>(
+        context: context,
+        builder: (context) => SessionAnalysisPage(
+          baseDirectory: baseDirectory,
+          profileSettings: _settings,
+        ),
+      ),
+    );
+    if (selection == null || !mounted) return;
+    setState(() {
+      _settings = _settings.copyWith(
+        targetHeartRateZone: selection.zone,
+        manualTargetHeartRateBpm: selection.manualTargetHeartRateBpm,
+      );
+    });
+    _createRunSessionController(_debugSessionMode);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Target applied to the next session.')),
+    );
+  }
+
   // Future<void> _playPauseAudio() async {
   //   final controller = _audioController;
   //   if (controller == null) {
@@ -2041,6 +2077,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                 case 'settings':
                   _openSettings();
                   break;
+                case 'analysis':
+                  _openSessionAnalysis();
+                  break;
                 case 'participant':
                   _openSettings();
                   break;
@@ -2088,7 +2127,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                         'Research prototype. Not a medical device. Use under supervision.'
                         'Uses sound assets from following artists from Freesound.org under their respective licenses:'
                         'Alban Gogh, dcpixelwelt, ceton, kamhunt, onu23, looksmusic, thisisbeatkitchen, topsecretmusicnetwork, beetpro, sounduniversestudio',
-                        ),
+                      ),
                     ),
                   );
                   break;
@@ -2097,6 +2136,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             itemBuilder: (context) => const [
               // PopupMenuItem(value: 'session', child: Text('Session')),
               PopupMenuItem(value: 'settings', child: Text('Settings')),
+              PopupMenuItem(
+                value: 'analysis',
+                child: Text('Session Analysis'),
+              ),
               // PopupMenuItem(
               //   value: 'participant',
               //   child: Text('Participant setup'),
