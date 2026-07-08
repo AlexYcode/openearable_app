@@ -46,6 +46,10 @@ class TrialSessionSummary {
     'interview_audio_relative_path',
     'interview_audio_duration_ms',
     'interview_audio_format',
+    'min_selected_hr',
+    'max_selected_hr',
+    'min_selected_cadence',
+    'max_selected_cadence',
   ];
 
   static const Object _unset = Object();
@@ -87,6 +91,10 @@ class TrialSessionSummary {
   final String? interviewAudioRelativePath;
   final int? interviewAudioDurationMs;
   final String? interviewAudioFormat;
+  final double? minSelectedHr;
+  final double? maxSelectedHr;
+  final double? minSelectedCadence;
+  final double? maxSelectedCadence;
 
   const TrialSessionSummary({
     required this.participantId,
@@ -126,6 +134,10 @@ class TrialSessionSummary {
     this.interviewAudioRelativePath,
     this.interviewAudioDurationMs,
     this.interviewAudioFormat,
+    this.minSelectedHr,
+    this.maxSelectedHr,
+    this.minSelectedCadence,
+    this.maxSelectedCadence,
   });
 
   factory TrialSessionSummary.fromSamples({
@@ -290,6 +302,10 @@ class TrialSessionSummary {
       interviewAudioDurationMs: resolvedInterviewAudioMetadata?.durationMs,
       interviewAudioFormat: resolvedInterviewAudioMetadata?.actualFormat ??
           resolvedInterviewAudioMetadata?.requestedFormat,
+      minSelectedHr: _minimum(selectedHrValues),
+      maxSelectedHr: _maximum(selectedHrValues),
+      minSelectedCadence: _minimum(cadenceValues),
+      maxSelectedCadence: _maximum(cadenceValues),
     );
   }
 
@@ -331,6 +347,10 @@ class TrialSessionSummary {
     Object? interviewAudioRelativePath = _unset,
     Object? interviewAudioDurationMs = _unset,
     Object? interviewAudioFormat = _unset,
+    Object? minSelectedHr = _unset,
+    Object? maxSelectedHr = _unset,
+    Object? minSelectedCadence = _unset,
+    Object? maxSelectedCadence = _unset,
   }) {
     return TrialSessionSummary(
       participantId: participantId == _unset
@@ -432,6 +452,18 @@ class TrialSessionSummary {
       interviewAudioFormat: interviewAudioFormat == _unset
           ? this.interviewAudioFormat
           : interviewAudioFormat as String?,
+      minSelectedHr: minSelectedHr == _unset
+          ? this.minSelectedHr
+          : minSelectedHr as double?,
+      maxSelectedHr: maxSelectedHr == _unset
+          ? this.maxSelectedHr
+          : maxSelectedHr as double?,
+      minSelectedCadence: minSelectedCadence == _unset
+          ? this.minSelectedCadence
+          : minSelectedCadence as double?,
+      maxSelectedCadence: maxSelectedCadence == _unset
+          ? this.maxSelectedCadence
+          : maxSelectedCadence as double?,
     );
   }
 
@@ -475,6 +507,10 @@ class TrialSessionSummary {
       'interview_audio_relative_path': interviewAudioRelativePath,
       'interview_audio_duration_ms': interviewAudioDurationMs,
       'interview_audio_format': interviewAudioFormat,
+      'min_selected_hr': minSelectedHr,
+      'max_selected_hr': maxSelectedHr,
+      'min_selected_cadence': minSelectedCadence,
+      'max_selected_cadence': maxSelectedCadence,
     };
   }
 
@@ -522,6 +558,10 @@ class TrialSessionSummary {
           json['interview_audio_relative_path'] as String?,
       interviewAudioDurationMs: _toInt(json['interview_audio_duration_ms']),
       interviewAudioFormat: json['interview_audio_format'] as String?,
+      minSelectedHr: _toDouble(json['min_selected_hr']),
+      maxSelectedHr: _toDouble(json['max_selected_hr']),
+      minSelectedCadence: _toDouble(json['min_selected_cadence']),
+      maxSelectedCadence: _toDouble(json['max_selected_cadence']),
     );
   }
 
@@ -564,6 +604,10 @@ class TrialSessionSummary {
       interviewAudioRelativePath,
       interviewAudioDurationMs,
       interviewAudioFormat,
+      minSelectedHr,
+      maxSelectedHr,
+      minSelectedCadence,
+      maxSelectedCadence,
     ].map(TrialCsvUtils.escapeCsvValue).toList(growable: false);
   }
 
@@ -662,6 +706,16 @@ class TrialSessionSummary {
       (double previous, double value) => previous + value,
     );
     return sum / values.length;
+  }
+
+  static double? _minimum(List<double> values) {
+    if (values.isEmpty) return null;
+    return values.reduce((a, b) => a < b ? a : b);
+  }
+
+  static double? _maximum(List<double> values) {
+    if (values.isEmpty) return null;
+    return values.reduce((a, b) => a > b ? a : b);
   }
 
   static int? _toInt(Object? value) {

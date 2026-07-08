@@ -330,6 +330,10 @@ void main() {
         'interview_audio_relative_path',
         'interview_audio_duration_ms',
         'interview_audio_format',
+        'min_selected_hr',
+        'max_selected_hr',
+        'min_selected_cadence',
+        'max_selected_cadence',
       ];
       expect(TrialSessionSummary.csvHeader, expected);
     });
