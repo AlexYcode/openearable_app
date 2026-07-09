@@ -135,8 +135,19 @@ class TrialSessionAnalysis {
     this.warnings = const [],
   });
 
-  double get durationSeconds =>
-      samples.isEmpty ? 0 : samples.last.elapsedSeconds;
+  double get durationSeconds {
+    if (samples.isEmpty) return 0;
+    if (samples.length == 1) return 1;
+    final intervals = <double>[];
+    for (var index = 1; index < samples.length; index++) {
+      final interval =
+          samples[index].elapsedSeconds - samples[index - 1].elapsedSeconds;
+      if (interval > 0 && interval.isFinite) intervals.add(interval);
+    }
+    final sampleInterval =
+        intervals.isEmpty ? 1.0 : intervals.reduce((a, b) => a < b ? a : b);
+    return samples.last.elapsedSeconds + sampleInterval;
+  }
 
   double? get recordedTargetLow => samples
       .where((sample) => sample.targetHrLow != null)

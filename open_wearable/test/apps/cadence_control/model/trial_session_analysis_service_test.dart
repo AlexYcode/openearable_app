@@ -109,7 +109,9 @@ void main() {
       final analysis =
           await TrialSessionAnalysisService().loadSession(directory);
       expect(
-          analysis.wholeSessionMetrics.selectedHr.mean, closeTo(113.33, .01),);
+        analysis.wholeSessionMetrics.selectedHr.mean,
+        closeTo(113.33, .01),
+      );
       expect(analysis.targetRunMetrics.selectedHr.minimum, 120);
       expect(analysis.targetRunMetrics.selectedHr.maximum, 140);
       expect(analysis.targetRunMetrics.openearableHr.validCount, 1);
@@ -118,6 +120,54 @@ void main() {
       expect(analysis.targetRunMetrics.openearableHr.rawMaximum, 220);
       expect(analysis.targetRunMetrics.selectedCadence.validCount, 1);
       expect(analysis.targetRunMetrics.selectedCadence.rawMaximum, 170);
+    });
+
+    test('reconstructs whole-session elapsed time when phase timers reset',
+        () async {
+      const header =
+          'session_elapsed_ms,phase,selected_hr,polar_hr,polar_connected\n';
+      final directory = await writeSession(
+        sessionId: 'S1',
+        participantId: 'P1',
+        started: DateTime.utc(2026, 1, 1),
+        timeline: '$header'
+            '0,warmup,100,100,true\n'
+            '1000,warmup,101,101,true\n'
+            '0,targetRun,120,120,true\n'
+            '1000,targetRun,121,121,true\n'
+            '0,cooldown,110,110,true\n',
+      );
+
+      final analysis =
+          await TrialSessionAnalysisService().loadSession(directory);
+
+      expect(
+        analysis.samples.map((sample) => sample.elapsedSeconds),
+        [0, 1, 2, 3, 4],
+      );
+      expect(analysis.durationSeconds, 5);
+      expect(analysis.phaseDurationsSeconds['warmup'], 2);
+      expect(analysis.phaseDurationsSeconds['targetRun'], 2);
+      expect(analysis.phaseDurationsSeconds['cooldown'], 1);
+    });
+
+    test('treats connected polar HR without age as usable data', () async {
+      const header = 'session_elapsed_ms,phase,polar_hr,polar_connected\n';
+      final directory = await writeSession(
+        sessionId: 'S1',
+        participantId: 'P1',
+        started: DateTime.utc(2026, 1, 1),
+        timeline: '$header'
+            '0,targetRun,120,true\n'
+            '1000,targetRun,122,true\n',
+      );
+
+      final analysis =
+          await TrialSessionAnalysisService().loadSession(directory);
+
+      expect(analysis.targetRunMetrics.polarHr.validCount, 2);
+      expect(analysis.targetRunMetrics.polarHr.excludedCount, 0);
+      expect(analysis.targetRunMetrics.polarHr.mean, 121);
     });
 
     test('loads early stop and reports missing target-run data', () async {
