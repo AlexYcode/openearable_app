@@ -38,7 +38,8 @@ class TrialSessionAnalysisService {
   }
 
   Future<TrialSessionDescriptor> readDescriptor(
-      Directory sessionDirectory,) async {
+    Directory sessionDirectory,
+  ) async {
     final metadata = await _readMetadata(sessionDirectory);
     return TrialSessionDescriptor(
       directoryPath: sessionDirectory.path,
@@ -61,13 +62,29 @@ class TrialSessionAnalysisService {
     }
     final records = TrialCsvReader.parseRecords(await timeline.readAsString());
     final samples = <TrialAnalysisSample>[];
+    var elapsedOffsetSeconds = 0.0;
+    var lastRawElapsedSeconds = 0.0;
+    var lastElapsedSeconds = 0.0;
+    String? previousPhase;
     for (var index = 0; index < records.length; index++) {
       final row = records[index];
+      final phase = _text(row['phase']);
+      final rawElapsedSeconds =
+          (_double(row['session_elapsed_ms']) ?? index * 1000) / 1000;
+      if (index > 0) {
+        final phaseChanged =
+            phase != null && previousPhase != null && phase != previousPhase;
+        final elapsedReset = rawElapsedSeconds < lastRawElapsedSeconds - .5;
+        final phaseElapsedRestarted = phaseChanged && rawElapsedSeconds <= 1.5;
+        if (elapsedReset || phaseElapsedRestarted) {
+          elapsedOffsetSeconds = lastElapsedSeconds + 1;
+        }
+      }
+      final elapsedSeconds = elapsedOffsetSeconds + rawElapsedSeconds;
       samples.add(
         TrialAnalysisSample(
-          elapsedSeconds:
-              (_double(row['session_elapsed_ms']) ?? index * 1000) / 1000,
-          phase: _text(row['phase']),
+          elapsedSeconds: elapsedSeconds,
+          phase: phase,
           targetHrLow: _double(row['target_hr_low']),
           targetHrHigh: _double(row['target_hr_high']),
           selectedHr: _double(row['selected_hr']),
@@ -85,8 +102,10 @@ class TrialSessionAnalysisService {
           cadencePolarQuality: _text(row['cadence_polar_quality']),
         ),
       );
+      previousPhase = phase ?? previousPhase;
+      lastRawElapsedSeconds = rawElapsedSeconds;
+      lastElapsedSeconds = elapsedSeconds;
     }
-    samples.sort((a, b) => a.elapsedSeconds.compareTo(b.elapsedSeconds));
     final descriptor = TrialSessionDescriptor(
       directoryPath: sessionDirectory.path,
       participantId: metadata.participantId,
@@ -139,14 +158,12 @@ class TrialSessionAnalysisService {
         (s) => s.openearableHr,
         (s) =>
             s.openearableHrControllerEligible == true &&
-            (s.openearableHrAgeMs ?? staleThresholdMs + 1) <= staleThresholdMs,
+            _freshEnough(s.openearableHrAgeMs),
       ),
       polarHr: _stats(
         samples,
         (s) => s.polarHr,
-        (s) =>
-            s.polarConnected == true &&
-            (s.polarHrAgeMs ?? staleThresholdMs + 1) <= staleThresholdMs,
+        (s) => s.polarConnected == true && _freshEnough(s.polarHrAgeMs),
       ),
       selectedCadence: _stats(
         samples,
@@ -196,7 +213,8 @@ class TrialSessionAnalysisService {
   }
 
   static Map<String, double> _phaseDurations(
-      List<TrialAnalysisSample> samples,) {
+    List<TrialAnalysisSample> samples,
+  ) {
     final bounds = <String, List<double>>{};
     for (final sample in samples) {
       final phase = sample.phase;
@@ -214,6 +232,8 @@ class TrialSessionAnalysisService {
 
   static bool _isTargetRun(String? phase) =>
       phase?.replaceAll(RegExp('[^A-Za-z]'), '').toLowerCase() == 'targetrun';
+  static bool _freshEnough(int? ageMs) =>
+      ageMs == null || ageMs <= staleThresholdMs;
   static bool _usableQuality(String? quality) {
     final normalized = quality?.trim().toLowerCase();
     return normalized == 'good' || normalized == 'fair';

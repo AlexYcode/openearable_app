@@ -28,8 +28,7 @@ class SessionAnalysisChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bars = _bars(context);
-    final values =
-        bars.expand((bar) => bar.spots).where((spot) => !spot.isNull());
+    final values = bars.expand((bar) => bar.spots);
     final numericValues = values.map((spot) => spot.y).toList();
     if (numericValues.isEmpty) {
       return const SizedBox(
@@ -108,7 +107,9 @@ class SessionAnalysisChart extends StatelessWidget {
                     strokeWidth: 2,
                     dashArray: [8, 4],
                     label: HorizontalLineLabel(
-                        show: true, labelResolver: (_) => 'Manual',),
+                      show: true,
+                      labelResolver: (_) => 'Manual',
+                    ),
                   ),
                 if (kind == SessionAnalysisChartKind.heartRate &&
                     analysis.recordedTargetLow != null)
@@ -151,21 +152,22 @@ class SessionAnalysisChart extends StatelessWidget {
     return [
       for (final entry in colors.entries)
         if (enabledSeries.contains(entry.key))
-          LineChartBarData(
-            spots: _spots(entry.key),
-            color: entry.value,
-            barWidth: entry.key == 'selected' ? 2.8 : 1.8,
-            dotData: const FlDotData(show: false),
-            isCurved: false,
-          ),
+          for (final segment in _spotSegments(entry.key))
+            LineChartBarData(
+              spots: segment,
+              color: entry.value,
+              barWidth: entry.key == 'selected' ? 2.8 : 1.8,
+              dotData: const FlDotData(show: false),
+              isCurved: false,
+            ),
     ];
   }
 
-  List<FlSpot> _spots(String source) {
+  List<List<FlSpot>> _spotSegments(String source) {
     final samples = analysis.samples;
     final stride = max(1, (samples.length / 800).ceil());
-    final spots = <FlSpot>[];
-    var previousHadValue = false;
+    final segments = <List<FlSpot>>[];
+    var current = <FlSpot>[];
     for (var index = 0; index < samples.length; index += stride) {
       final sample = samples[index];
       final value = switch ((kind, source)) {
@@ -181,14 +183,14 @@ class SessionAnalysisChart extends StatelessWidget {
         _ => null,
       };
       if (value != null && value.isFinite) {
-        spots.add(FlSpot(sample.elapsedSeconds, value));
-        previousHadValue = true;
-      } else if (previousHadValue) {
-        spots.add(FlSpot.nullSpot);
-        previousHadValue = false;
+        current.add(FlSpot(sample.elapsedSeconds, value));
+      } else if (current.isNotEmpty) {
+        segments.add(current);
+        current = <FlSpot>[];
       }
     }
-    return spots;
+    if (current.isNotEmpty) segments.add(current);
+    return segments;
   }
 
   List<VerticalLine> _phaseBoundaries(BuildContext context) {
@@ -204,11 +206,6 @@ class SessionAnalysisChart extends StatelessWidget {
             color: Theme.of(context).colorScheme.outline.withValues(alpha: .5),
             strokeWidth: 1,
             dashArray: [4, 4],
-            label: VerticalLineLabel(
-              show: true,
-              alignment: Alignment.topRight,
-              labelResolver: (_) => sample.phase ?? '',
-            ),
           ),
         );
       }
