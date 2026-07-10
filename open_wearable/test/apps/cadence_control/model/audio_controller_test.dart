@@ -33,6 +33,7 @@ class FakeAudioPlaybackService implements AudioPlaybackBackend {
   int playCalls = 0;
   int pauseCalls = 0;
   int stopCalls = 0;
+  double volume = 1.0;
 
   @override
   Stream<AudioPlaybackState> get stateStream => _CountingStream(
@@ -123,6 +124,11 @@ class FakeAudioPlaybackService implements AudioPlaybackBackend {
   }
 
   @override
+  Future<void> setVolume(double volume) async {
+    this.volume = volume;
+  }
+
+  @override
   Future<void> seek(Duration position) async {
     _position = position;
     _positionController.add(position);
@@ -163,17 +169,17 @@ class _DelayedSetAssetFakeAudioPlayer implements AudioPlayer {
   double _speed = 1.0;
   LoopMode _loopMode = LoopMode.off;
 
-    @override
-    late final Stream<PlayerState> playerStateStream =
+  @override
+  late final Stream<PlayerState> playerStateStream =
       _playerStateController.stream;
-    @override
-    late final Stream<Duration> positionStream = _positionController.stream;
-    @override
-    late final Stream<Duration?> durationStream = _durationController.stream;
-    @override
-    late final Stream<double> speedStream = _speedController.stream;
-    @override
-    late final Stream<PlayerException> errorStream = _errorController.stream;
+  @override
+  late final Stream<Duration> positionStream = _positionController.stream;
+  @override
+  late final Stream<Duration?> durationStream = _durationController.stream;
+  @override
+  late final Stream<double> speedStream = _speedController.stream;
+  @override
+  late final Stream<PlayerException> errorStream = _errorController.stream;
 
   final Completer<void> _setAssetCompleter = Completer<void>();
 
@@ -214,11 +220,13 @@ class _DelayedSetAssetFakeAudioPlayer implements AudioPlayer {
   double get speed => _speed;
 
   @override
-  Future<Duration?> setAsset(String assetPath,
-      {String? package,
-      bool preload = true,
-      Duration? initialPosition,
-      dynamic tag,}) async {
+  Future<Duration?> setAsset(
+    String assetPath, {
+    String? package,
+    bool preload = true,
+    Duration? initialPosition,
+    dynamic tag,
+  }) async {
     // Simulate setting duration but delay completion until test signals.
     _duration = const Duration(minutes: 2);
     _durationController.add(_duration);
@@ -921,13 +929,15 @@ void main() {
 
       // Begin loading a new track; setAsset will not complete until we
       // call `completeSetAsset` on the fake player.
-      final loadFuture = service.loadTrack(const AudioTrack(
-        id: 'race',
-        assetPath: 'lib/apps/cadence_control/assets/audiofiles/test.mp3',
-        baseBpm: 120,
-        displayName: 'Race',
-        licenseNote: '',
-      ),);
+      final loadFuture = service.loadTrack(
+        const AudioTrack(
+          id: 'race',
+          assetPath: 'lib/apps/cadence_control/assets/audiofiles/test.mp3',
+          baseBpm: 120,
+          displayName: 'Race',
+          licenseNote: '',
+        ),
+      );
 
       // While setAsset is still pending, simulate the player emitting
       // PlayerState(playing=true, ready). This should drive the service

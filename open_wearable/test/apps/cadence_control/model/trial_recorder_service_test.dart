@@ -12,6 +12,7 @@ import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_participant_ref.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recorder_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_metronome_event.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_session_metadata.dart';
 
 void main() {
@@ -185,6 +186,11 @@ void main() {
               .exists(),
           isTrue);
       expect(
+          await File(
+                  '${sessionDir.path}${Platform.pathSeparator}metronome_events.csv')
+              .exists(),
+          isTrue);
+      expect(
           await File('${sessionDir.path}${Platform.pathSeparator}summary.csv')
               .exists(),
           isTrue);
@@ -203,10 +209,56 @@ void main() {
           .readAsLines();
       expect(adaptationLines.length, greaterThanOrEqualTo(2));
 
+      final metronomeLines = await File(
+              '${sessionDir.path}${Platform.pathSeparator}metronome_events.csv')
+          .readAsLines();
+      expect(metronomeLines.length, greaterThanOrEqualTo(1));
+
       final summaryLines =
           await File('${sessionDir.path}${Platform.pathSeparator}summary.csv')
               .readAsLines();
       expect(summaryLines.length, greaterThanOrEqualTo(2));
+    });
+
+    test('writes metronome tick and warning events', () async {
+      await service.start(
+        participantRef: buildParticipant(),
+        metadata: buildMetadata(),
+        baseDirectory: tempDir,
+      );
+
+      await service.addMetronomeEvent(
+        TrialMetronomeEvent(
+          utcTimestamp: DateTime.utc(2026, 6, 25, 10, 0),
+          participantId: 'P0007',
+          sessionId: '20260529T142233Z_P7K4M_S03_adaptiveContinuous_A8Q2',
+          eventType: TrialMetronomeEventType.tick,
+          tick: 1,
+          isAccent: true,
+          metronomeBpm: 160,
+          timeSignature: 4,
+          audioOutputMode: 'asset_audio_with_metronome',
+        ),
+      );
+      await service.addMetronomeEvent(
+        TrialMetronomeEvent(
+          utcTimestamp: DateTime.utc(2026, 6, 25, 10, 0, 1),
+          participantId: 'P0007',
+          sessionId: '20260529T142233Z_P7K4M_S03_adaptiveContinuous_A8Q2',
+          eventType: TrialMetronomeEventType.warning,
+          message: 'Metronome expected but unavailable.',
+        ),
+      );
+
+      final sessionDir = Directory(service.state.sessionDirectoryPath!);
+      final lines = await File(
+        '${sessionDir.path}${Platform.pathSeparator}metronome_events.csv',
+      ).readAsLines();
+
+      expect(lines.length, 3);
+      expect(lines[1], contains('tick'));
+      expect(lines[1], contains('true'));
+      expect(lines[2], contains('warning'));
     });
 
     test('empty session still writes summary', () async {
@@ -236,7 +288,8 @@ void main() {
       expect(service.state.phase, TrialRecordingPhase.earlyStopped);
     });
 
-    test('questionnaire status updates metadata and completed summary', () async {
+    test('questionnaire status updates metadata and completed summary',
+        () async {
       await service.start(
         participantRef: buildParticipant(),
         metadata: buildMetadata(),

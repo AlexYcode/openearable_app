@@ -7,6 +7,7 @@ import '../model/run_session_config.dart';
 import '../model/run_session_controller.dart';
 import '../model/session_cue_service.dart';
 import '../model/cadence_profile_settings.dart';
+import '../model/cadence_audio_settings.dart';
 import '../model/heart_rate_zone.dart';
 import '../model/trial_external_questionnaire_status.dart';
 import '../model/trial_feedback.dart';
@@ -16,6 +17,8 @@ class RunSessionCard extends StatefulWidget {
   final RunSessionController controller;
   final SessionCueService cueService;
   final dynamic audioController;
+  final dynamic metronomeController;
+  final void Function(String message)? onAudioWarning;
   final CadenceProfileSettings profileSettings;
   final bool debugMode;
   final VoidCallback? onNewSession;
@@ -32,6 +35,8 @@ class RunSessionCard extends StatefulWidget {
     required this.controller,
     required this.cueService,
     this.audioController,
+    this.metronomeController,
+    this.onAudioWarning,
     required this.profileSettings,
     this.debugMode = false,
     this.onNewSession,
@@ -209,7 +214,6 @@ class _RunSessionCardState extends State<RunSessionCard> {
             ),
             onChanged: (value) => setState(() => _feelingScale = value),
           ),
-
           const SizedBox(height: 8),
 /*           DropdownButtonFormField<int?>(
             initialValue: _feltArousalScale,
@@ -250,7 +254,6 @@ class _RunSessionCardState extends State<RunSessionCard> {
             ),
             onChanged: (value) => setState(() => _feltArousalScale = value),
           ),
-
           const SizedBox(height: 8),
 /*           DropdownButtonFormField<double?>(
             initialValue: _rpeCr10,
@@ -276,7 +279,8 @@ class _RunSessionCardState extends State<RunSessionCard> {
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'RPE CR10',
-              helperText: '1 very light, 3 moderate, 5 hard, 8 very hard, 10 maximum',
+              helperText:
+                  '1 very light, 3 moderate, 5 hard, 8 very hard, 10 maximum',
             ),
             items: List<DropdownMenuItem<double?>>.generate(
               10,
@@ -291,7 +295,6 @@ class _RunSessionCardState extends State<RunSessionCard> {
             ),
             onChanged: (value) => setState(() => _rpeCr10 = value),
           ),
-
           const SizedBox(height: 8),
           TextField(
             controller: _feedbackTextController,
@@ -387,46 +390,64 @@ class _RunSessionCardState extends State<RunSessionCard> {
       }
     }
 
-    // Audio orchestration outside the pure model
-    final audio = widget.audioController;
-    if (audio != null) {
-      switch (snap.phase) {
-        case RunSessionPhase.warmup:
-          if (widget.controller.config.musicDuringWarmup) {
-            unawaited(audio.play());
-          } else {
-            unawaited(audio.pause());
-          }
-          break;
-        case RunSessionPhase.countdown:
-          // preserve warmup behavior
-          break;
-        case RunSessionPhase.targetRun:
-          if (snap.condition == StudyCondition.noAudio) {
-            unawaited(audio.pause());
-          } else {
-            if (widget.controller.config.musicDuringTarget) {
-              unawaited(audio.play());
-            }
-          }
-          break;
-        case RunSessionPhase.cooldown:
-          if (widget.controller.config.musicDuringCooldown) {
-            unawaited(audio.play());
-          } else {
-            unawaited(audio.pause());
-          }
-          break;
-        case RunSessionPhase.feedback:
-        case RunSessionPhase.completed:
-        case RunSessionPhase.earlyStopped:
-        case RunSessionPhase.setup:
-          unawaited(audio.pause());
-          break;
-      }
-    }
+    _orchestrateAudio(snap);
 
     if (mounted) setState(() {});
+  }
+
+  void _orchestrateAudio(RunSessionStateSnapshot snap) {
+    final bool active = switch (snap.phase) {
+      RunSessionPhase.warmup => widget.controller.config.musicDuringWarmup,
+      RunSessionPhase.countdown => _lastAudioActive,
+      RunSessionPhase.targetRun => snap.condition != StudyCondition.noAudio &&
+          widget.controller.config.musicDuringTarget,
+      RunSessionPhase.cooldown => widget.controller.config.musicDuringCooldown,
+      RunSessionPhase.feedback ||
+      RunSessionPhase.completed ||
+      RunSessionPhase.earlyStopped ||
+      RunSessionPhase.setup =>
+        false,
+    };
+    _lastAudioActive = active;
+    _applyAudioIntent(
+      active && snap.condition != StudyCondition.noAudio
+          ? widget.profileSettings.audioOutputMode
+          : CadenceAudioOutputMode.off,
+    );
+  }
+
+  bool _lastAudioActive = false;
+
+  void _applyAudioIntent(CadenceAudioOutputMode mode) {
+    final audio = widget.audioController;
+    final metronome = widget.metronomeController;
+    final wantsAudio = mode.wantsAssetAudio;
+    final wantsMetronome = mode.wantsMetronome;
+
+    if (audio != null) {
+      unawaited(
+        (wantsAudio ? audio.play() : audio.pause()).catchError((error) {
+          widget.onAudioWarning
+              ?.call('Asset audio state change failed: $error');
+        }),
+      );
+    } else if (wantsAudio) {
+      widget.onAudioWarning?.call('Asset audio expected but unavailable.');
+    }
+
+    if (metronome != null) {
+      unawaited(
+        (wantsMetronome ? metronome.play() : metronome.pause()).catchError(
+          (error) {
+            widget.onAudioWarning?.call(
+              'Metronome state change failed: $error',
+            );
+          },
+        ),
+      );
+    } else if (wantsMetronome) {
+      widget.onAudioWarning?.call('Metronome expected but unavailable.');
+    }
   }
 
   String _formatDuration(Duration d) {

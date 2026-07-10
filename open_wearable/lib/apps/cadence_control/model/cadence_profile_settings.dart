@@ -6,6 +6,7 @@ import 'adaptive_tempo_config.dart';
 import 'controller_hr_source_priority.dart';
 import 'heart_rate_zone.dart';
 import 'cadence_detector_mode.dart';
+import 'cadence_audio_settings.dart';
 
 enum HrMaxMeasurementSource { lab, watch, other }
 
@@ -106,6 +107,13 @@ class CadenceProfileSettings {
   final StudyCondition sessionCondition;
   final bool sessionMusicDuringWarmup;
   final bool sessionMusicDuringCooldown;
+  final CadenceAudioOutputMode audioOutputMode;
+  final int assetAudioVolumePercent;
+  final int metronomeVolumePercent;
+  final int metronomeTimeSignature;
+  final String metronomeMainAssetId;
+  final String metronomeAccentAssetId;
+  final bool metronomeTickLoggingEnabled;
 
   const CadenceProfileSettings({
     this.participantId = defaultParticipantId,
@@ -134,6 +142,13 @@ class CadenceProfileSettings {
     this.sessionCondition = StudyCondition.noAudio,
     this.sessionMusicDuringWarmup = false,
     this.sessionMusicDuringCooldown = false,
+    this.audioOutputMode = CadenceAudioOutputMode.assetAudioOnly,
+    this.assetAudioVolumePercent = 100,
+    this.metronomeVolumePercent = 50,
+    this.metronomeTimeSignature = 4,
+    this.metronomeMainAssetId = MetronomeSoundCatalog.defaultMainAssetId,
+    this.metronomeAccentAssetId = MetronomeSoundCatalog.defaultAccentAssetId,
+    this.metronomeTickLoggingEnabled = true,
     this.adaptiveControlMethod = AdaptiveControlMethod.conservativeGated,
     this.hrSmoothingWindowSeconds = 25,
     this.outsideZoneMarginBpm = 5,
@@ -178,6 +193,13 @@ class CadenceProfileSettings {
         sessionCondition = StudyCondition.noAudio,
         sessionMusicDuringWarmup = false,
         sessionMusicDuringCooldown = false,
+        audioOutputMode = CadenceAudioOutputMode.assetAudioOnly,
+        assetAudioVolumePercent = 100,
+        metronomeVolumePercent = 50,
+        metronomeTimeSignature = 4,
+        metronomeMainAssetId = MetronomeSoundCatalog.defaultMainAssetId,
+        metronomeAccentAssetId = MetronomeSoundCatalog.defaultAccentAssetId,
+        metronomeTickLoggingEnabled = true,
         adaptiveControlMethod = AdaptiveControlMethod.conservativeGated,
         hrSmoothingWindowSeconds = 25,
         outsideZoneMarginBpm = 5,
@@ -270,6 +292,13 @@ class CadenceProfileSettings {
     Object? sessionCondition = _unset,
     Object? sessionMusicDuringWarmup = _unset,
     Object? sessionMusicDuringCooldown = _unset,
+    Object? audioOutputMode = _unset,
+    Object? assetAudioVolumePercent = _unset,
+    Object? metronomeVolumePercent = _unset,
+    Object? metronomeTimeSignature = _unset,
+    Object? metronomeMainAssetId = _unset,
+    Object? metronomeAccentAssetId = _unset,
+    Object? metronomeTickLoggingEnabled = _unset,
     Object? adaptiveControlMethod = _unset,
     Object? hrSmoothingWindowSeconds = _unset,
     Object? outsideZoneMarginBpm = _unset,
@@ -354,6 +383,27 @@ class CadenceProfileSettings {
       sessionMusicDuringCooldown: sessionMusicDuringCooldown == _unset
           ? this.sessionMusicDuringCooldown
           : sessionMusicDuringCooldown as bool,
+      audioOutputMode: audioOutputMode == _unset
+          ? this.audioOutputMode
+          : audioOutputMode as CadenceAudioOutputMode,
+      assetAudioVolumePercent: assetAudioVolumePercent == _unset
+          ? this.assetAudioVolumePercent
+          : assetAudioVolumePercent as int,
+      metronomeVolumePercent: metronomeVolumePercent == _unset
+          ? this.metronomeVolumePercent
+          : metronomeVolumePercent as int,
+      metronomeTimeSignature: metronomeTimeSignature == _unset
+          ? this.metronomeTimeSignature
+          : metronomeTimeSignature as int,
+      metronomeMainAssetId: metronomeMainAssetId == _unset
+          ? this.metronomeMainAssetId
+          : metronomeMainAssetId as String,
+      metronomeAccentAssetId: metronomeAccentAssetId == _unset
+          ? this.metronomeAccentAssetId
+          : metronomeAccentAssetId as String,
+      metronomeTickLoggingEnabled: metronomeTickLoggingEnabled == _unset
+          ? this.metronomeTickLoggingEnabled
+          : metronomeTickLoggingEnabled as bool,
       adaptiveControlMethod: adaptiveControlMethod == _unset
           ? this.adaptiveControlMethod
           : adaptiveControlMethod as AdaptiveControlMethod,
@@ -485,6 +535,28 @@ class CadenceProfileSettings {
     }
     if (parsed < 1 || parsed > 10) {
       return 'Manual tempo step must be between 1 and 10 BPM.';
+    }
+    return null;
+  }
+
+  static String? validateAudioVolumePercent(String? value) {
+    final parsed = int.tryParse(value?.trim() ?? '');
+    if (parsed == null) {
+      return 'Volume is required.';
+    }
+    if (parsed < 0 || parsed > 100) {
+      return 'Volume must be between 0 and 100%.';
+    }
+    return null;
+  }
+
+  static String? validateMetronomeTimeSignature(String? value) {
+    final parsed = int.tryParse(value?.trim() ?? '');
+    if (parsed == null) {
+      return 'Time signature is required.';
+    }
+    if (parsed < 1 || parsed > 16) {
+      return 'Time signature must be between 1 and 16.';
     }
     return null;
   }

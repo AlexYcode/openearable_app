@@ -278,6 +278,11 @@ class AudioController {
     await _playbackService.setPlaybackSpeed(clampedSpeed);
   }
 
+  Future<void> setVolumePercent(int volumePercent) async {
+    final normalized = volumePercent.clamp(0, 100).toInt() / 100.0;
+    await _playbackService.setVolume(normalized);
+  }
+
   /// Find and load the best track to achieve a target effective BPM.
   /// Returns true if a suitable track was found and loaded, false otherwise.
   Future<bool> selectTrackForTargetBpm(int targetEffectiveBpm) async {

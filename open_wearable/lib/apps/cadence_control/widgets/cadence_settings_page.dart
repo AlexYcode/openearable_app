@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_platform_widgets/flutter_platform_widgets.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_detector_mode.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_audio_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/run_session_config.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
@@ -48,6 +49,13 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
   late StudyCondition _selectedCondition;
   late bool _musicDuringWarmup;
   late bool _musicDuringCooldown;
+  late CadenceAudioOutputMode _audioOutputMode;
+  late int _assetAudioVolumePercent;
+  late int _metronomeVolumePercent;
+  late int _metronomeTimeSignature;
+  late String _metronomeMainAssetId;
+  late String _metronomeAccentAssetId;
+  late bool _metronomeTickLoggingEnabled;
   late CadenceDetectorMode _selectedDetectorMode;
   // adaptive controller UI fields
   late AdaptiveControlMethod _adaptiveMethod;
@@ -124,6 +132,14 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     _selectedCondition = widget.initialSettings.sessionCondition;
     _musicDuringWarmup = widget.initialSettings.sessionMusicDuringWarmup;
     _musicDuringCooldown = widget.initialSettings.sessionMusicDuringCooldown;
+    _audioOutputMode = widget.initialSettings.audioOutputMode;
+    _assetAudioVolumePercent = widget.initialSettings.assetAudioVolumePercent;
+    _metronomeVolumePercent = widget.initialSettings.metronomeVolumePercent;
+    _metronomeTimeSignature = widget.initialSettings.metronomeTimeSignature;
+    _metronomeMainAssetId = widget.initialSettings.metronomeMainAssetId;
+    _metronomeAccentAssetId = widget.initialSettings.metronomeAccentAssetId;
+    _metronomeTickLoggingEnabled =
+        widget.initialSettings.metronomeTickLoggingEnabled;
     _selectedDetectorMode = widget.initialSettings.cadenceDetectorMode;
     _adaptiveMethod = widget.initialSettings.adaptiveControlMethod;
     _hrSmoothingWindowController = TextEditingController(
@@ -267,6 +283,13 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionCondition: _selectedCondition,
       sessionMusicDuringWarmup: _musicDuringWarmup,
       sessionMusicDuringCooldown: _musicDuringCooldown,
+      audioOutputMode: _audioOutputMode,
+      assetAudioVolumePercent: _assetAudioVolumePercent,
+      metronomeVolumePercent: _metronomeVolumePercent,
+      metronomeTimeSignature: _metronomeTimeSignature,
+      metronomeMainAssetId: _metronomeMainAssetId,
+      metronomeAccentAssetId: _metronomeAccentAssetId,
+      metronomeTickLoggingEnabled: _metronomeTickLoggingEnabled,
       cadenceDetectorMode: _selectedDetectorMode,
       adaptiveControlMethod: _adaptiveMethod,
       hrSmoothingWindowSeconds:
@@ -355,6 +378,13 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
       sessionCondition: _selectedCondition,
       sessionMusicDuringWarmup: _musicDuringWarmup,
       sessionMusicDuringCooldown: _musicDuringCooldown,
+      audioOutputMode: _audioOutputMode,
+      assetAudioVolumePercent: _assetAudioVolumePercent,
+      metronomeVolumePercent: _metronomeVolumePercent,
+      metronomeTimeSignature: _metronomeTimeSignature,
+      metronomeMainAssetId: _metronomeMainAssetId,
+      metronomeAccentAssetId: _metronomeAccentAssetId,
+      metronomeTickLoggingEnabled: _metronomeTickLoggingEnabled,
       cadenceDetectorMode: _selectedDetectorMode,
       adaptiveControlMethod: _adaptiveMethod,
       hrSmoothingWindowSeconds:
@@ -961,6 +991,117 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                           _selectedCondition = v;
                         });
                       },
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<CadenceAudioOutputMode>(
+                      initialValue: _audioOutputMode,
+                      decoration:
+                          const InputDecoration(labelText: 'Audio output mode'),
+                      items: CadenceAudioOutputMode.values
+                          .map(
+                            (mode) => DropdownMenuItem<CadenceAudioOutputMode>(
+                              value: mode,
+                              child: Text(mode.label),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _audioOutputMode = value);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Text('Music volume: $_assetAudioVolumePercent%'),
+                    Slider(
+                      value: _assetAudioVolumePercent.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 20,
+                      label: '$_assetAudioVolumePercent%',
+                      onChanged: (value) => setState(
+                        () => _assetAudioVolumePercent = value.round(),
+                      ),
+                    ),
+                    Text('Metronome volume: $_metronomeVolumePercent%'),
+                    Slider(
+                      value: _metronomeVolumePercent.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 20,
+                      label: '$_metronomeVolumePercent%',
+                      onChanged: (value) => setState(
+                        () => _metronomeVolumePercent = value.round(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<int>(
+                      initialValue: _metronomeTimeSignature,
+                      decoration: const InputDecoration(
+                        labelText: 'Metronome time signature',
+                      ),
+                      items: List<DropdownMenuItem<int>>.generate(
+                        16,
+                        (index) {
+                          final value = index + 1;
+                          return DropdownMenuItem<int>(
+                            value: value,
+                            child: Text(
+                              value < 2
+                                  ? '$value (no accents)'
+                                  : '$value beats',
+                            ),
+                          );
+                        },
+                      ),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _metronomeTimeSignature = value);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: _metronomeMainAssetId,
+                      decoration: const InputDecoration(
+                        labelText: 'Main metronome sound',
+                      ),
+                      items: MetronomeSoundCatalog.all
+                          .map(
+                            (asset) => DropdownMenuItem<String>(
+                              value: asset.id,
+                              child: Text(asset.label),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _metronomeMainAssetId = value);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: _metronomeAccentAssetId,
+                      decoration: const InputDecoration(
+                        labelText: 'Accented metronome sound',
+                      ),
+                      items: MetronomeSoundCatalog.all
+                          .map(
+                            (asset) => DropdownMenuItem<String>(
+                              value: asset.id,
+                              child: Text(asset.label),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _metronomeAccentAssetId = value);
+                      },
+                    ),
+                    SwitchListTile.adaptive(
+                      title: const Text('Log metronome ticks'),
+                      value: _metronomeTickLoggingEnabled,
+                      onChanged: (value) => setState(
+                        () => _metronomeTickLoggingEnabled = value,
+                      ),
                     ),
                     SwitchListTile.adaptive(
                       title: const Text('Music during warmup'),

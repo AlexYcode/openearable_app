@@ -7,6 +7,7 @@ import 'trial_external_questionnaire_status.dart';
 import 'trial_file_writer.dart';
 import 'trial_participant_ref.dart';
 import 'trial_interview_audio_metadata.dart';
+import 'trial_metronome_event.dart';
 import 'trial_recording_state.dart';
 import 'trial_session_metadata.dart';
 import 'trial_session_summary.dart';
@@ -23,6 +24,7 @@ class TrialRecorderService {
   final List<TrialDerivedTimelineSample> _samples =
       <TrialDerivedTimelineSample>[];
   final List<TrialAdaptationEvent> _adaptationEvents = <TrialAdaptationEvent>[];
+  final List<TrialMetronomeEvent> _metronomeEvents = <TrialMetronomeEvent>[];
 
   TrialRecorderService({TrialFileWriter? fileWriter})
       : _fileWriter = fileWriter ?? TrialFileWriter();
@@ -33,6 +35,8 @@ class TrialRecorderService {
       List<TrialDerivedTimelineSample>.unmodifiable(_samples);
   List<TrialAdaptationEvent> get adaptationEvents =>
       List<TrialAdaptationEvent>.unmodifiable(_adaptationEvents);
+  List<TrialMetronomeEvent> get metronomeEvents =>
+      List<TrialMetronomeEvent>.unmodifiable(_metronomeEvents);
 
   Future<void> start({
     required TrialParticipantRef participantRef,
@@ -67,12 +71,17 @@ class TrialRecorderService {
         file: layout.adaptationEventsCsv,
         header: TrialAdaptationEvent.csvHeader,
       );
+      await _fileWriter.writeCsvWithHeader(
+        file: layout.metronomeEventsCsv,
+        header: TrialMetronomeEvent.csvHeader,
+      );
       await _fileWriter.writeRawPlaceholderHeaders(layout: layout);
 
       _metadata = metadata;
       _layout = layout;
       _samples.clear();
       _adaptationEvents.clear();
+      _metronomeEvents.clear();
       _hasStartedSession = true;
       _state = TrialRecordingState(
         phase: TrialRecordingPhase.recording,
@@ -129,6 +138,26 @@ class TrialRecorderService {
         adaptationEventCount: _adaptationEvents.length,
         lastError: null,
       );
+    } catch (error) {
+      _state = _state.copyWith(
+        phase: TrialRecordingPhase.error,
+        lastError: error.toString(),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> addMetronomeEvent(TrialMetronomeEvent event) async {
+    _ensureRecording();
+    final TrialSessionFileLayout layout = _requireLayout();
+
+    try {
+      _metronomeEvents.add(event);
+      await _fileWriter.appendCsvRow(
+        file: layout.metronomeEventsCsv,
+        row: event.toCsvRow(),
+      );
+      _state = _state.copyWith(lastError: null);
     } catch (error) {
       _state = _state.copyWith(
         phase: TrialRecordingPhase.error,
@@ -299,6 +328,7 @@ class TrialRecorderService {
     _hasStartedSession = false;
     _samples.clear();
     _adaptationEvents.clear();
+    _metronomeEvents.clear();
     _state = const TrialRecordingState.idle();
   }
 

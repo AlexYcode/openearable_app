@@ -16,8 +16,10 @@ import 'package:open_wearable/apps/cadence_control/model/heart_rate_reading.dart
 import 'package:open_wearable/apps/cadence_control/model/audio_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/audio_playback_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/audio_track.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_audio_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
+import 'package:open_wearable/apps/cadence_control/model/metronome_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
 import 'package:open_wearable/apps/cadence_control/model/optimized_earable_jerk_cadence_detector.dart';
 import 'package:open_wearable/apps/cadence_control/model/selected_heart_rate_reading.dart';
@@ -49,6 +51,7 @@ import 'package:open_wearable/apps/cadence_control/model/record_interview_audio_
 import 'package:open_wearable/apps/cadence_control/model/trial_recording_state.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_external_questionnaire_status.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_interview_audio_metadata.dart';
+import 'package:open_wearable/apps/cadence_control/model/trial_metronome_event.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback.dart';
 import 'package:open_wearable/apps/cadence_control/model/trial_feedback_mode.dart';
 
@@ -99,6 +102,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   double _audioPlaybackSpeed = 1.0;
   int _audioEffectiveBpm = 0;
   AudioPlaybackState _audioPlaybackState = AudioPlaybackState.idle;
+  MetronomeController? _metronomeController;
+  StreamSubscription<MetronomeTickEvent>? _metronomeTickSubscription;
+  StreamSubscription<bool>? _metronomePlayingSubscription;
+  int _metronomeBpm = 120;
+  bool _metronomePlaying = false;
   // adaptive controller state
   AdaptiveTempoController? _adaptiveController;
   AdaptiveTempoDecision? _lastAdaptiveDecision;
@@ -534,6 +542,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     );
     _audioController = controller;
     controller.initialize();
+    await controller.setVolumePercent(_settings.assetAudioVolumePercent);
 
     _audioTrackSubscription = controller.currentTrackStream.listen((track) {
       if (!mounted) {
@@ -556,8 +565,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       if (!mounted) {
         return;
       }
+      unawaited(_metronomeController?.updateBpm(bpm));
       setState(() {
         _audioEffectiveBpm = bpm;
+        _metronomeBpm = bpm;
       });
     });
     _audioStateSubscription = controller.stateStream.listen((state) {
@@ -577,6 +588,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
 
     final initialTrack = AudioTrackCatalog.allTracks.first;
     await controller.selectTrack(initialTrack);
+    await _initializeMetronome(controller.effectiveBpm);
 
     if (!mounted) {
       return;
@@ -587,7 +599,42 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       _audioPlaybackSpeed = controller.playbackSpeed;
       _audioEffectiveBpm = controller.effectiveBpm;
       _audioPlaybackState = controller.state;
+      _metronomeBpm = controller.effectiveBpm;
     });
+  }
+
+  Future<void> _initializeMetronome(int initialBpm) async {
+    final mainAsset = MetronomeSoundCatalog.byIdOrDefault(
+      _settings.metronomeMainAssetId,
+      accent: false,
+    );
+    final accentAsset = MetronomeSoundCatalog.byIdOrDefault(
+      _settings.metronomeAccentAssetId,
+      accent: true,
+    );
+    final controller = MetronomeController(
+      config: MetronomeControllerConfig(
+        bpm: initialBpm > 0 ? initialBpm : 120,
+        volumePercent: _settings.metronomeVolumePercent,
+        timeSignature: _settings.metronomeTimeSignature,
+        mainAsset: mainAsset,
+        accentAsset: accentAsset,
+        tickLoggingEnabled: _settings.metronomeTickLoggingEnabled,
+      ),
+    );
+    _metronomeController = controller;
+    await controller.initialize();
+    _metronomeTickSubscription = controller.tickStream.listen(
+      _onMetronomeTick,
+    );
+    _metronomePlayingSubscription = controller.isPlayingStream.listen(
+      (isPlaying) {
+        if (!mounted) return;
+        setState(() {
+          _metronomePlaying = isPlaying;
+        });
+      },
+    );
   }
 
   void _initializePipeline() {
@@ -960,10 +1007,28 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         'target_heart_rate_zone': _settings.targetHeartRateZone.name,
       },
       audioSettingsSnapshot: <String, dynamic>{
+        'audio_output_mode': _settings.audioOutputMode.serializedLabel,
         'track_id': _currentAudioTrack?.id,
         'track_base_bpm': _currentAudioTrack?.baseBpm,
         'playback_speed': _audioPlaybackSpeed,
         'effective_music_bpm': _audioEffectiveBpm,
+        'asset_audio_volume_percent': _settings.assetAudioVolumePercent,
+        'metronome_volume_percent': _settings.metronomeVolumePercent,
+        'metronome_bpm_source': 'effective_music_bpm',
+        'metronome_bpm': _metronomeBpm,
+        'metronome_time_signature': _settings.metronomeTimeSignature,
+        'metronome_main_asset_id': _settings.metronomeMainAssetId,
+        'metronome_main_asset_path': MetronomeSoundCatalog.byIdOrDefault(
+          _settings.metronomeMainAssetId,
+          accent: false,
+        ).assetPath,
+        'metronome_accent_asset_id': _settings.metronomeAccentAssetId,
+        'metronome_accent_asset_path': MetronomeSoundCatalog.byIdOrDefault(
+          _settings.metronomeAccentAssetId,
+          accent: true,
+        ).assetPath,
+        'metronome_tick_logging_enabled': _settings.metronomeTickLoggingEnabled,
+        'metronome_package_version': metronomePackageVersion,
       },
       deviceIdsPseudonymized: <String>[
         'OE_${widget.wearable.deviceId.hashCode.abs()}',
@@ -1138,6 +1203,67 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     if (mounted) {
       setState(() {});
     }
+  }
+
+  void _onMetronomeTick(MetronomeTickEvent event) {
+    final recorder = _trialRecorder;
+    final metadata = recorder?.metadata;
+    final snap = _runSessionController?.state;
+    if (recorder == null || metadata == null || snap == null) {
+      return;
+    }
+    unawaited(
+      recorder
+          .addMetronomeEvent(
+        TrialMetronomeEvent(
+          utcTimestamp: event.timestampUtc,
+          sessionElapsedMs: snap.elapsed.inMilliseconds,
+          participantId: metadata.participantId,
+          sessionId: metadata.sessionId,
+          phase: snap.phase.name,
+          condition: snap.condition.name,
+          eventType: TrialMetronomeEventType.tick,
+          tick: event.tick,
+          isAccent: event.isAccent,
+          metronomeBpm: _metronomeBpm,
+          timeSignature: _settings.metronomeTimeSignature,
+          audioOutputMode: _settings.audioOutputMode.serializedLabel,
+        ),
+      )
+          .catchError((error) {
+        debugPrint('[metronome event] tick write failed: $error');
+      }),
+    );
+  }
+
+  void _recordMetronomeWarning(String message) {
+    final recorder = _trialRecorder;
+    final metadata = recorder?.metadata;
+    final snap = _runSessionController?.state;
+    if (recorder == null || metadata == null || snap == null) {
+      return;
+    }
+    unawaited(
+      recorder
+          .addMetronomeEvent(
+        TrialMetronomeEvent(
+          utcTimestamp: DateTime.now().toUtc(),
+          sessionElapsedMs: snap.elapsed.inMilliseconds,
+          participantId: metadata.participantId,
+          sessionId: metadata.sessionId,
+          phase: snap.phase.name,
+          condition: snap.condition.name,
+          eventType: TrialMetronomeEventType.warning,
+          metronomeBpm: _metronomeBpm,
+          timeSignature: _settings.metronomeTimeSignature,
+          audioOutputMode: _settings.audioOutputMode.serializedLabel,
+          message: message,
+        ),
+      )
+          .catchError((error) {
+        debugPrint('[metronome event] warning write failed: $error');
+      }),
+    );
   }
 
   Future<void> _stopTrialRecordingCompleted([TrialFeedback? feedback]) async {
@@ -1592,7 +1718,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_audioSpeedSubscription?.cancel());
     unawaited(_audioEffectiveBpmSubscription?.cancel());
     unawaited(_audioStateSubscription?.cancel());
+    unawaited(_metronomeTickSubscription?.cancel());
+    unawaited(_metronomePlayingSubscription?.cancel());
     unawaited(_audioController?.dispose());
+    unawaited(_metronomeController?.dispose());
     unawaited(_interviewAudioSub?.cancel());
     unawaited(_interviewAudioRecorder?.dispose());
     _ppgFilter?.dispose();
@@ -1879,6 +2008,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
     // Update controller manual step without reconstructing player.
     _audioController?.updateManualTempoStepBpm(_settings.manualTempoStepBpm);
+    unawaited(
+      _audioController?.setVolumePercent(_settings.assetAudioVolumePercent),
+    );
+    unawaited(_syncMetronomeSettings());
     // Recreate run session controller if it's safe (not active).
     final phase = _runSessionController?.currentPhase;
     final canRecreate = phase == null ||
@@ -1896,6 +2029,34 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           content: Text('Session timing changes apply to the next session.'),
         ),
       );
+    }
+  }
+
+  Future<void> _syncMetronomeSettings() async {
+    final controller = _metronomeController;
+    if (controller == null) {
+      return;
+    }
+    await controller
+        .updateBpm(_audioEffectiveBpm > 0 ? _audioEffectiveBpm : 120);
+    await controller.updateVolumePercent(_settings.metronomeVolumePercent);
+    await controller.updateTimeSignature(_settings.metronomeTimeSignature);
+    await controller.updateSoundAssets(
+      mainAsset: MetronomeSoundCatalog.byIdOrDefault(
+        _settings.metronomeMainAssetId,
+        accent: false,
+      ),
+      accentAsset: MetronomeSoundCatalog.byIdOrDefault(
+        _settings.metronomeAccentAssetId,
+        accent: true,
+      ),
+    );
+    controller.updateTickLoggingEnabled(_settings.metronomeTickLoggingEnabled);
+    if (mounted) {
+      setState(() {
+        _metronomeBpm = controller.bpm;
+        _metronomePlaying = controller.isPlaying;
+      });
     }
   }
 
@@ -2310,6 +2471,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             controller: _runSessionController!,
             cueService: _sessionCueService!,
             audioController: _audioController,
+            metronomeController: _metronomeController,
+            onAudioWarning: _recordMetronomeWarning,
             profileSettings: _settings,
             debugMode: _debugSessionMode,
             onNewSession: _handleNewSession,
@@ -2488,6 +2651,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
           playbackSpeed: _audioPlaybackSpeed,
           effectiveBpm: _audioEffectiveBpm,
           playbackState: _audioPlaybackState,
+          audioOutputMode: _settings.audioOutputMode,
+          assetAudioVolumePercent: _settings.assetAudioVolumePercent,
+          metronomeVolumePercent: _settings.metronomeVolumePercent,
+          metronomeBpm: _metronomeBpm,
+          metronomeTimeSignature: _settings.metronomeTimeSignature,
+          metronomePlaying: _metronomePlaying,
           onPrevious: _previousAudioTrack,
           // onPlayPause: _playPauseAudio,
           onPlay: _playAudio,
@@ -2531,6 +2700,12 @@ class _BundledAudioControlCard extends StatelessWidget {
   final double playbackSpeed;
   final int effectiveBpm;
   final AudioPlaybackState playbackState;
+  final CadenceAudioOutputMode audioOutputMode;
+  final int assetAudioVolumePercent;
+  final int metronomeVolumePercent;
+  final int metronomeBpm;
+  final int metronomeTimeSignature;
+  final bool metronomePlaying;
   final VoidCallback onPrevious;
   // final VoidCallback onPlayPause;
   final VoidCallback onPlay;
@@ -2546,6 +2721,12 @@ class _BundledAudioControlCard extends StatelessWidget {
     required this.playbackSpeed,
     required this.effectiveBpm,
     required this.playbackState,
+    required this.audioOutputMode,
+    required this.assetAudioVolumePercent,
+    required this.metronomeVolumePercent,
+    required this.metronomeBpm,
+    required this.metronomeTimeSignature,
+    required this.metronomePlaying,
     required this.onPrevious,
     // required this.onPlayPause,
     required this.onPlay,
@@ -2601,6 +2782,29 @@ class _BundledAudioControlCard extends StatelessWidget {
                 _AudioStatChip(label: 'Base BPM', value: baseBpmLabel),
                 _AudioStatChip(label: 'Speed', value: '$speedLabel x'),
                 _AudioStatChip(label: 'Effective BPM', value: effectiveLabel),
+                _AudioStatChip(label: 'Mode', value: audioOutputMode.label),
+                _AudioStatChip(
+                  label: 'Music volume',
+                  value: '$assetAudioVolumePercent%',
+                ),
+                _AudioStatChip(
+                  label: 'Metronome',
+                  value: metronomePlaying ? 'playing' : 'paused',
+                ),
+                _AudioStatChip(
+                  label: 'Metronome BPM',
+                  value: metronomeBpm > 0 ? metronomeBpm.toString() : '--',
+                ),
+                _AudioStatChip(
+                  label: 'Click volume',
+                  value: '$metronomeVolumePercent%',
+                ),
+                _AudioStatChip(
+                  label: 'Signature',
+                  value: metronomeTimeSignature < 2
+                      ? 'no accents'
+                      : '$metronomeTimeSignature',
+                ),
               ],
             ),
             const SizedBox(height: 8),
