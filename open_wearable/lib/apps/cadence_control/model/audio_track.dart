@@ -70,9 +70,17 @@ abstract final class AudioTrackCatalog {
   /// 120 BPM base tempo tracks (3 available).
   static final List<AudioTrack> _tracks120bpm = [
     AudioTrack(
+      id: 'epic_sax_guy_120',
+      assetPath:
+          'lib/apps/cadence_control/assets/audiofiles/120bpm_epic-sax-guy_edit.mp3',
+      baseBpm: 120,
+      displayName: 'Epic Sax Guy (120 BPM)',
+      licenseNote: 'Epic Sax Guy - YouTube',
+    ),
+    AudioTrack(
       id: 'vintage_rock_120',
       assetPath:
-          'lib/apps/cadence_control/assets/audiofiles/120bpm_alban_gogh-vintage-rock-drums-120-bpm-204717_.mp3',
+          'lib/apps/cadence_control/assets/audiofiles/120bpm_alban_gogh-vintage-rock-drums-120-bpm-204717.mp3',
       baseBpm: 120,
       displayName: 'Vintage Rock Drums (120 BPM)',
       licenseNote: 'Alban Gogh - freesound.org #204717',
@@ -80,18 +88,10 @@ abstract final class AudioTrackCatalog {
     AudioTrack(
       id: 'infinity_120',
       assetPath:
-          'lib/apps/cadence_control/assets/audiofiles/120bpm_dcpixelwelt-the-infinity-120-bpm-d-major-13108_.mp3',
+          'lib/apps/cadence_control/assets/audiofiles/120bpm_dcpixelwelt-the-infinity-120-bpm-d-major-13108.mp3',
       baseBpm: 120,
       displayName: 'The Infinity (120 BPM)',
       licenseNote: 'dcpixelwelt - freesound.org #13108',
-    ),
-    AudioTrack(
-      id: 'epic_sax_guy_120',
-      assetPath:
-          'lib/apps/cadence_control/assets/audiofiles/120bpm_epic-sax-guy_edit.mp3',
-      baseBpm: 120,
-      displayName: 'Epic Sax Guy (120 BPM)',
-      licenseNote: 'Epic Sax Guy - YouTube',
     ),
   ];
 
