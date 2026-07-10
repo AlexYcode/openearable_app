@@ -25,6 +25,12 @@ class CadenceReading {
   /// Minimum amplitude threshold (motion activity indicator).
   final double signalActivityLevel;
 
+  /// Number of recent gait events retained by event-based detectors.
+  final int acceptedEventCount;
+
+  /// Whether gyroscope-based head-motion suppression is currently active.
+  final bool headMotionArtifactActive;
+
   const CadenceReading({
     required this.stepsPerMinute,
     required this.quality,
@@ -34,6 +40,8 @@ class CadenceReading {
     required this.periodicityScore,
     required this.peakAgreementErrorSpm,
     required this.signalActivityLevel,
+    this.acceptedEventCount = 0,
+    this.headMotionArtifactActive = false,
   });
 
   /// Construct an unavailable reading (motion detected but no valid cadence).
@@ -46,6 +54,8 @@ class CadenceReading {
     this.periodicityScore = 0.0,
     this.peakAgreementErrorSpm = 999.0,
     this.signalActivityLevel = 0.0,
+    this.acceptedEventCount = 0,
+    this.headMotionArtifactActive = false,
   })  : stepsPerMinute = null,
         assert(quality == CadenceQuality.unavailable);
 
