@@ -12,6 +12,7 @@ class TrialSessionFileLayout {
   final File sessionMetadataJson;
   final File derivedTimelineCsv;
   final File adaptationEventsCsv;
+  final File metronomeEventsCsv;
   final File summaryCsv;
 
   const TrialSessionFileLayout({
@@ -21,6 +22,7 @@ class TrialSessionFileLayout {
     required this.sessionMetadataJson,
     required this.derivedTimelineCsv,
     required this.adaptationEventsCsv,
+    required this.metronomeEventsCsv,
     required this.summaryCsv,
   });
 }
@@ -59,6 +61,8 @@ class TrialFileWriter {
           '${sessionDirectory.path}${Platform.pathSeparator}derived_timeline.csv'),
       adaptationEventsCsv: File(
           '${sessionDirectory.path}${Platform.pathSeparator}adaptation_events.csv'),
+      metronomeEventsCsv: File(
+          '${sessionDirectory.path}${Platform.pathSeparator}metronome_events.csv'),
       summaryCsv:
           File('${sessionDirectory.path}${Platform.pathSeparator}summary.csv'),
     );

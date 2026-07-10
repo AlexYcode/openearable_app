@@ -34,6 +34,7 @@ abstract class AudioPlaybackBackend {
   Future<void> pause();
   Future<void> stop();
   Future<void> setPlaybackSpeed(double speed);
+  Future<void> setVolume(double volume);
   Future<void> seek(Duration position);
   Future<void> dispose();
 }
@@ -226,6 +227,16 @@ class AudioPlaybackService implements AudioPlaybackBackend {
       await _player!.setSpeed(speed);
       _playbackSpeed = speed;
       _addPlaybackSpeed(speed);
+    } catch (e) {
+      _state = AudioPlaybackState.error;
+      _addState(_state);
+    }
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    try {
+      await _player!.setVolume(volume.clamp(0.0, 1.0).toDouble());
     } catch (e) {
       _state = AudioPlaybackState.error;
       _addState(_state);
