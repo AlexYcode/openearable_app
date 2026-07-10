@@ -272,27 +272,37 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _cadenceDetector = detector;
     _latestCadenceDetectorLabel = _settings.cadenceDetectorMode.label;
 
-    final cadenceReadingController = StreamController<CadenceReading>.broadcast();
+    final cadenceReadingController =
+        StreamController<CadenceReading>.broadcast();
     PpgMotionSample? latestGyroSample;
+    DateTime? latestGyroReceivedAt;
+    final gyroScaleToRadPerSecond =
+        _gyroScaleToRadPerSecond(widget.gyroscopeSensor);
 
-    if (widget.gyroscopeSensor != null &&
-        _cadenceGyroscopeStream != null) {
+    if (widget.gyroscopeSensor != null && _cadenceGyroscopeStream != null) {
       _cadenceGyroSubscription = _cadenceGyroscopeStream!.listen((sample) {
         latestGyroSample = sample;
+        latestGyroReceivedAt = DateTime.now();
       });
     }
 
     // ignore: cancel_subscriptions
     _cadenceMotionSubscription = accelerometerStream.listen((sample) {
+      final gyroSample = latestGyroSample;
+      final gyroReceivedAt = latestGyroReceivedAt;
+      final gyroIsFresh = gyroSample != null &&
+          gyroReceivedAt != null &&
+          DateTime.now().difference(gyroReceivedAt) <=
+              const Duration(milliseconds: 250);
       final reading = detector.addSample(
         CadenceImuSample(
           timestamp: sample.timestamp,
           ax: sample.x,
           ay: sample.y,
           az: sample.z,
-          gx: latestGyroSample?.x,
-          gy: latestGyroSample?.y,
-          gz: latestGyroSample?.z,
+          gx: gyroIsFresh ? gyroSample.x * gyroScaleToRadPerSecond : null,
+          gy: gyroIsFresh ? gyroSample.y * gyroScaleToRadPerSecond : null,
+          gz: gyroIsFresh ? gyroSample.z * gyroScaleToRadPerSecond : null,
         ),
       );
       if (reading != null && !cadenceReadingController.isClosed) {
@@ -308,6 +318,22 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       _latestCadenceQuality = cr.quality;
     });
     if (mounted) setState(() {});
+  }
+
+  double _gyroScaleToRadPerSecond(Sensor? sensor) {
+    if (sensor == null) {
+      return 1.0;
+    }
+    final units = sensor.axisUnits.join(' ').toLowerCase();
+    if (units.contains('10^2')) {
+      return 0.01;
+    }
+    if (units.contains('deg') ||
+        units.contains('dps') ||
+        units.contains('\u00b0')) {
+      return pi / 180.0;
+    }
+    return 1.0;
   }
 
   AdaptiveTempoConfig _buildAdaptiveConfigFromSettings() {
@@ -2823,6 +2849,8 @@ class _CadenceCard extends StatelessWidget {
         final peakErrorText = reading?.peakAgreementErrorSpm.isFinite == true
             ? reading!.peakAgreementErrorSpm.toStringAsFixed(1)
             : '--';
+        final showJerkDiagnostics = state?._settings.cadenceDetectorMode ==
+            CadenceDetectorMode.optimizedEarableJerk;
 
         return Card(
           child: Padding(
@@ -2842,7 +2870,7 @@ class _CadenceCard extends StatelessWidget {
                       'Cadence (OpenEarable IMU)',
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
-                      ),
+                          ),
                     ),
                   ],
                 ),
@@ -2934,6 +2962,18 @@ class _CadenceCard extends StatelessWidget {
                         label: 'Peak error',
                         value: '$peakErrorText SPM',
                       ),
+                      if (showJerkDiagnostics) ...[
+                        _CadenceMetricChip(
+                          label: 'Events',
+                          value: '${reading?.acceptedEventCount ?? 0}',
+                        ),
+                        _CadenceMetricChip(
+                          label: 'Gyro gate',
+                          value: reading?.headMotionArtifactActive == true
+                              ? 'Active'
+                              : 'Clear',
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 8),

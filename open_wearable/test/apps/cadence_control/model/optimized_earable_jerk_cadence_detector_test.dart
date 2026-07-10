@@ -35,8 +35,8 @@ void main() {
     List<int> irregularIntervalsTicks = const [],
   }) {
     final samples = <CadenceImuSample>[];
-    final totalSamples = (durationSeconds * ticksPerSecond / sampleIntervalTicks)
-        .round();
+    final totalSamples =
+        (durationSeconds * ticksPerSecond / sampleIntervalTicks).round();
     final nominalStepIntervalTicks =
         (60.0 / cadenceSpm * ticksPerSecond).round();
     var nextStepTick = 0;
@@ -46,20 +46,20 @@ void main() {
       final timestamp = i * sampleIntervalTicks;
       if (timestamp >= nextStepTick) {
         nextStepTick += irregularIntervalsTicks.isNotEmpty
-            ? irregularIntervalsTicks[intervalIndex %
-                irregularIntervalsTicks.length]
+            ? irregularIntervalsTicks[
+                intervalIndex % irregularIntervalsTicks.length]
             : nominalStepIntervalTicks;
         intervalIndex++;
       }
 
       final isPulse = timestamp >= nextStepTick - sampleIntervalTicks &&
           timestamp < nextStepTick;
-      final amplitude = amplitudeOverrides != null &&
-              amplitudeOverrides.containsKey(i)
-          ? amplitudeOverrides[i]!
-          : isPulse
-              ? highAmplitude
-              : 0.0;
+      final amplitude =
+          amplitudeOverrides != null && amplitudeOverrides.containsKey(i)
+              ? amplitudeOverrides[i]!
+              : isPulse
+                  ? highAmplitude
+                  : 0.0;
       final isArtifact = artifactSampleIndices?.contains(i) ?? false;
       samples.add(
         sample(
@@ -168,8 +168,7 @@ void main() {
       if (isPulse) {
         nextPulseTick += 375;
       }
-      final amplitude =
-          i < 600 ? (isPulse ? 1.2 : 0.0) : (isPulse ? 4.0 : 0.0);
+      final amplitude = i < 600 ? (isPulse ? 1.2 : 0.0) : (isPulse ? 4.0 : 0.0);
       samples.add(sample(timestamp: timestamp, amplitude: amplitude));
     }
 
@@ -288,7 +287,68 @@ void main() {
       ),
     );
 
-    expect(afterReset == null || afterReset.quality != CadenceQuality.good,
-        isTrue,);
+    expect(
+      afterReset == null || afterReset.quality != CadenceQuality.good,
+      isTrue,
+    );
+  });
+
+  test('recovers after a stale startup event', () {
+    final detector = OptimizedEarableJerkCadenceDetector(
+      ticksPerSecond: ticksPerSecond,
+    );
+    final samples = <CadenceImuSample>[
+      sample(timestamp: 0, amplitude: 0.0),
+      sample(timestamp: 10, amplitude: 4.0),
+      sample(timestamp: 20, amplitude: 0.0),
+    ];
+    var nextPulseTimestamp = 1500;
+    for (var timestamp = 1500; timestamp < 6500; timestamp += 10) {
+      final isPulse = timestamp >= nextPulseTimestamp;
+      if (isPulse) {
+        nextPulseTimestamp += 375;
+      }
+      samples.add(
+        sample(
+          timestamp: timestamp,
+          amplitude: isPulse ? 4.0 : 0.0,
+        ),
+      );
+    }
+
+    final reading = runDetector(detector, samples);
+
+    expect(reading, isNotNull);
+    expect(reading!.stepsPerMinute, closeTo(160, 6));
+  });
+
+  test('resumes cadence detection after motion stops', () {
+    final detector = OptimizedEarableJerkCadenceDetector(
+      ticksPerSecond: ticksPerSecond,
+    );
+    runDetector(
+      detector,
+      impulseTrain(cadenceSpm: 180, durationSeconds: 5),
+    );
+
+    final resumedSamples = <CadenceImuSample>[];
+    var nextPulseTimestamp = 11000;
+    for (var timestamp = 11000; timestamp < 16000; timestamp += 10) {
+      final isPulse = timestamp >= nextPulseTimestamp;
+      if (isPulse) {
+        nextPulseTimestamp += 375;
+      }
+      resumedSamples.add(
+        sample(
+          timestamp: timestamp,
+          amplitude: isPulse ? 4.0 : 0.0,
+        ),
+      );
+    }
+
+    final reading = runDetector(detector, resumedSamples);
+
+    expect(reading, isNotNull);
+    expect(reading!.stepsPerMinute, closeTo(160, 6));
   });
 }

@@ -12,6 +12,8 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
   static const double _refractorySeconds = 0.22;
   static const double _artifactGyroThresholdRadPerSec = 3.0;
   static const double _artifactHoldSeconds = 0.45;
+  static const double _thresholdWindowSeconds = 1.5;
+  static const double _activityWindowSeconds = 0.30;
   static const double _absoluteMinCadenceSpm = 60.0;
   static const double _absoluteMaxCadenceSpm = 260.0;
   static const double _goodCadenceMinSpm = 125.0;
@@ -26,7 +28,8 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
   final double ticksPerSecond;
 
   final ListQueue<_ImuSampleState> _samples = ListQueue<_ImuSampleState>();
-  final ListQueue<_JerkSampleState> _jerkSamples = ListQueue<_JerkSampleState>();
+  final ListQueue<_JerkSampleState> _jerkSamples =
+      ListQueue<_JerkSampleState>();
   final ListQueue<int> _acceptedEvents = ListQueue<int>();
 
   double? _lastSmoothedMagnitude;
@@ -61,7 +64,9 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     }
 
     final accelMagnitude = sqrt(
-      (sample.ax * sample.ax) + (sample.ay * sample.ay) + (sample.az * sample.az),
+      (sample.ax * sample.ax) +
+          (sample.ay * sample.ay) +
+          (sample.az * sample.az),
     );
     final sampleState = _ImuSampleState(
       timestamp: sample.timestamp,
@@ -70,9 +75,10 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     _pruneSamples(sample.timestamp);
 
     final gyroMagnitude = _gyroMagnitude(sample);
-    if (gyroMagnitude != null && gyroMagnitude > _artifactGyroThresholdRadPerSec) {
-      final holdUntil = sample.timestamp +
-          (_artifactHoldSeconds * ticksPerSecond).round();
+    if (gyroMagnitude != null &&
+        gyroMagnitude > _artifactGyroThresholdRadPerSec) {
+      final holdUntil =
+          sample.timestamp + (_artifactHoldSeconds * ticksPerSecond).round();
       final wasHoldingArtifact = _artifactHoldActive;
       _artifactHoldUntilTimestamp =
           max(_artifactHoldUntilTimestamp ?? sample.timestamp, holdUntil);
@@ -92,32 +98,29 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       _artifactHoldActive = false;
     }
 
-    final jerk = _updateJerkState(sample.timestamp, accelMagnitude);
-    if (!inArtifactHold) {
-      _tryAcceptJerkPeak();
-    }
-
     if (inArtifactHold) {
-      return _buildReading(
+      // Keep the baseline current while discarding the contaminated segment.
+      _lastSmoothedMagnitude = accelMagnitude;
+      _lastSampleTimestamp = sample.timestamp;
+      return _buildUnavailableReading(
         sample.timestamp,
-        forcePoorQuality: true,
         estimatedSampleRateHz: _estimateRecentSampleRateHz(),
-        currentJerk: jerk,
       );
     }
+
+    _updateJerkState(sample.timestamp, accelMagnitude);
+    _tryAcceptJerkPeak();
 
     if (_acceptedEvents.length < 2) {
       return _buildUnavailableReading(
         sample.timestamp,
         estimatedSampleRateHz: _estimateRecentSampleRateHz(),
-        currentJerk: jerk,
       );
     }
 
     return _buildReading(
       sample.timestamp,
       estimatedSampleRateHz: _estimateRecentSampleRateHz(),
-      currentJerk: jerk,
     );
   }
 
@@ -143,9 +146,13 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       _jerkSamples.removeFirst();
     }
 
-    final eventCutoff = timestamp - ((_windowSeconds + 1) * ticksPerSecond).round();
+    final eventCutoff =
+        timestamp - ((_windowSeconds + 1) * ticksPerSecond).round();
     while (_acceptedEvents.isNotEmpty && _acceptedEvents.first < eventCutoff) {
       _acceptedEvents.removeFirst();
+    }
+    if (_acceptedEvents.isEmpty) {
+      _lastAcceptedEventTimestamp = null;
     }
   }
 
@@ -178,9 +185,6 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       _jerkSamples.add(
         _JerkSampleState(timestamp: timestamp, jerk: jerk),
       );
-      while (_jerkSamples.length > 32) {
-        _jerkSamples.removeFirst();
-      }
     }
     return jerk.isFinite ? jerk : null;
   }
@@ -203,7 +207,7 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       return;
     }
 
-    final threshold = _adaptiveThreshold();
+    final threshold = _adaptiveThreshold(beforeTimestamp: candidate.timestamp);
     if (candidate.jerk <= threshold) {
       return;
     }
@@ -217,9 +221,14 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       }
 
       final cadenceSpm = 60.0 / intervalSeconds;
-      if (cadenceSpm < _absoluteMinCadenceSpm ||
-          cadenceSpm > _absoluteMaxCadenceSpm) {
+      if (cadenceSpm > _absoluteMaxCadenceSpm) {
         return;
+      }
+      if (cadenceSpm < _absoluteMinCadenceSpm) {
+        // Recover from a stale or false first event instead of rejecting every
+        // subsequent peak until the entire rolling window expires.
+        _acceptedEvents.clear();
+        _lastAcceptedEventTimestamp = null;
       }
     }
 
@@ -234,8 +243,18 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     return current > previous && current >= next;
   }
 
-  double _adaptiveThreshold() {
+  double _adaptiveThreshold({int? beforeTimestamp}) {
+    final newestTimestamp = beforeTimestamp ??
+        (_jerkSamples.isEmpty ? null : _jerkSamples.last.timestamp);
+    final cutoff = newestTimestamp == null
+        ? null
+        : newestTimestamp - (_thresholdWindowSeconds * ticksPerSecond).round();
     final absJerks = _jerkSamples
+        .where(
+          (sample) =>
+              (beforeTimestamp == null || sample.timestamp < beforeTimestamp) &&
+              (cutoff == null || sample.timestamp >= cutoff),
+        )
         .map((sample) => sample.jerk.abs())
         .where((value) => value.isFinite)
         .toList(growable: false);
@@ -245,7 +264,9 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
 
     final medianValue = _median(absJerks);
     final mad = _median(
-      absJerks.map((value) => (value - medianValue).abs()).toList(growable: false),
+      absJerks
+          .map((value) => (value - medianValue).abs())
+          .toList(growable: false),
     );
     final threshold = medianValue + (_thresholdMadMultiplier * mad);
     return max(_minimumThreshold, threshold);
@@ -254,7 +275,6 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
   CadenceReading _buildUnavailableReading(
     int timestamp, {
     required double estimatedSampleRateHz,
-    double? currentJerk,
   }) {
     return CadenceReading.unavailable(
       receivedAt: DateTime.now(),
@@ -262,22 +282,21 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       estimatedSampleRateHz: estimatedSampleRateHz,
       periodicityScore: 0.0,
       peakAgreementErrorSpm: 999.0,
-      signalActivityLevel: _signalActivityLevel(currentJerk),
+      signalActivityLevel: _signalActivityLevel(timestamp),
+      acceptedEventCount: _acceptedEvents.length,
+      headMotionArtifactActive: _artifactHoldActive,
     );
   }
 
   CadenceReading _buildReading(
     int timestamp, {
     required double estimatedSampleRateHz,
-    double? currentJerk,
-    bool forcePoorQuality = false,
   }) {
     final intervals = _acceptedIntervals();
     if (intervals.isEmpty) {
       return _buildUnavailableReading(
         timestamp,
         estimatedSampleRateHz: estimatedSampleRateHz,
-        currentJerk: currentJerk,
       );
     }
 
@@ -286,7 +305,6 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       return _buildUnavailableReading(
         timestamp,
         estimatedSampleRateHz: estimatedSampleRateHz,
-        currentJerk: currentJerk,
       );
     }
 
@@ -297,7 +315,7 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     final artifactActive = _artifactHoldUntilTimestamp != null &&
         timestamp <= _artifactHoldUntilTimestamp!;
 
-    final quality = forcePoorQuality || artifactActive
+    final quality = artifactActive
         ? CadenceQuality.poor
         : _classifyQuality(
             cadenceSpm: cadenceSpm,
@@ -316,7 +334,9 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       estimatedSampleRateHz: estimatedSampleRateHz,
       periodicityScore: periodicityScore,
       peakAgreementErrorSpm: peakAgreementErrorSpm,
-      signalActivityLevel: _signalActivityLevel(currentJerk),
+      signalActivityLevel: _signalActivityLevel(timestamp),
+      acceptedEventCount: _acceptedEvents.length,
+      headMotionArtifactActive: artifactActive,
     );
   }
 
@@ -344,7 +364,9 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
       return CadenceQuality.unavailable;
     }
 
-    if (!cadenceSpm.isFinite || cadenceSpm < _absoluteMinCadenceSpm || cadenceSpm > _absoluteMaxCadenceSpm) {
+    if (!cadenceSpm.isFinite ||
+        cadenceSpm < _absoluteMinCadenceSpm ||
+        cadenceSpm > _absoluteMaxCadenceSpm) {
       return CadenceQuality.poor;
     }
 
@@ -402,22 +424,33 @@ class OptimizedEarableJerkCadenceDetector implements CadenceDetector {
     return mad / medianValue;
   }
 
-  double _signalActivityLevel(double? currentJerk) {
-    if (currentJerk == null || !currentJerk.isFinite) {
+  double _signalActivityLevel(int timestamp) {
+    final cutoff =
+        timestamp - (_activityWindowSeconds * ticksPerSecond).round();
+    final recentAbsoluteJerk = _jerkSamples
+        .where((sample) => sample.timestamp >= cutoff)
+        .map((sample) => sample.jerk.abs())
+        .where((value) => value.isFinite)
+        .toList(growable: false)
+      ..sort();
+    if (recentAbsoluteJerk.isEmpty) {
       return 0.0;
     }
+    final percentileIndex = ((recentAbsoluteJerk.length - 1) * 0.90).round();
+    final activityEnvelope = recentAbsoluteJerk[percentileIndex];
     final threshold = _adaptiveThreshold();
     if (threshold <= 0) {
       return 0.0;
     }
-    return (currentJerk.abs() / threshold).clamp(0.0, 1.0);
+    return (activityEnvelope / threshold).clamp(0.0, 1.0);
   }
 
   double _estimateRecentSampleRateHz() {
     if (_samples.length < 2) {
       return ticksPerSecond;
     }
-    final timestamps = _samples.map((sample) => sample.timestamp).toList(growable: false);
+    final timestamps =
+        _samples.map((sample) => sample.timestamp).toList(growable: false);
     final intervals = <double>[];
     for (var i = 1; i < timestamps.length; i++) {
       final deltaTicks = timestamps[i] - timestamps[i - 1];
