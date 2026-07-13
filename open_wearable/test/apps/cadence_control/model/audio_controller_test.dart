@@ -421,6 +421,15 @@ class FakeAudioPlayer implements AudioPlayer {
     _playerStateController.add(PlayerState(_playing, _processingState));
   }
 
+  void emitPlayerState({
+    required bool playing,
+    required ProcessingState processingState,
+  }) {
+    _playing = playing;
+    _processingState = processingState;
+    _playerStateController.add(PlayerState(_playing, _processingState));
+  }
+
   void emitError(PlayerException error) {
     _errorController.add(error);
   }
@@ -911,19 +920,14 @@ void main() {
       expect(service.state, isNot(AudioPlaybackState.error));
     });
 
-    test(
-        'loadTrack does not let a stale ready overwrite an active playing state (regression)',
-        () async {
-      // This test simulates a race where the player emits a ready+playing
-      // PlayerState before the underlying setAsset Future completes.
-      // The service must end up in `playing` rather than being overwritten
-      // by a stale `ready` emitted by loadTrack.
+    test('loadTrack suppresses unsolicited player playback', () async {
+      // This test simulates a platform/player race where the player reports
+      // ready+playing while a track is being prepared. Loading alone must not
+      // start audible playback.
       final player = _DelayedSetAssetFakeAudioPlayer();
       final service = AudioPlaybackService(player: player);
       service.initialize();
 
-      // Start with a playing state so service maps to playing.
-      player.emitPlayerState(true, ProcessingState.ready);
       final states = <AudioPlaybackState>[];
       final sub = service.stateStream.listen(states.add);
 
@@ -939,21 +943,48 @@ void main() {
         ),
       );
 
-      // While setAsset is still pending, simulate the player emitting
-      // PlayerState(playing=true, ready). This should drive the service
-      // into `playing`.
       player.emitPlayerState(true, ProcessingState.ready);
 
-      // Now complete the setAsset Future to allow loadTrack to finish.
       player.completeSetAsset();
       final loaded = await loadFuture;
 
       expect(loaded, isTrue);
-      // Final authoritative state must be playing.
-      expect(service.state, AudioPlaybackState.playing);
-      expect(states.last, AudioPlaybackState.playing);
+      expect(service.state, AudioPlaybackState.paused);
+      expect(player.playing, isFalse);
+      expect(states.last, AudioPlaybackState.paused);
 
       await sub.cancel();
+      await service.dispose();
+    });
+
+    test('pause remains sticky when a stale playing state arrives', () async {
+      final player = FakeAudioPlayer();
+      final service = AudioPlaybackService(player: player);
+      service.initialize();
+
+      const track = AudioTrack(
+        id: 'track-120',
+        assetPath: 'lib/apps/cadence_control/assets/audiofiles/test.mp3',
+        baseBpm: 120,
+        displayName: 'Track',
+        licenseNote: '',
+      );
+
+      await service.loadTrack(track);
+      await service.play();
+      await service.pause();
+      player.calls.clear();
+
+      player.emitPlayerState(
+        playing: true,
+        processingState: ProcessingState.ready,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.state, AudioPlaybackState.paused);
+      expect(player.playing, isFalse);
+      expect(player.calls, contains('pause'));
+
       await service.dispose();
     });
 

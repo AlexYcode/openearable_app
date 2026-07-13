@@ -52,7 +52,7 @@ void main() {
     expect(settings.audioOutputMode.serializedLabel, 'asset_audio_only');
     expect(settings.assetAudioVolumePercent, 100);
     expect(settings.metronomeVolumePercent, 50);
-    expect(settings.metronomeTimeSignature, 4);
+    expect(settings.metronomeTimeSignature, 2);
     expect(
       settings.metronomeMainAssetId,
       MetronomeSoundCatalog.defaultMainAssetId,
@@ -231,7 +231,7 @@ void main() {
       isNotNull,
     );
     expect(
-      CadenceProfileSettings.validateMetronomeTimeSignature('4'),
+      CadenceProfileSettings.validateMetronomeTimeSignature('2'),
       isNull,
     );
   });

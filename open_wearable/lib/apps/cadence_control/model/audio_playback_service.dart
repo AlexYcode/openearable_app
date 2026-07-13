@@ -65,6 +65,7 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   AudioTrack? _currentTrack;
   AudioPlaybackState _state = AudioPlaybackState.idle;
   double _playbackSpeed = 1.0;
+  bool _wantsPlayback = false;
   bool _isInitialized = false;
   bool _isDisposed = false;
 
@@ -106,10 +107,9 @@ class AudioPlaybackService implements AudioPlaybackBackend {
 
     _player ??= AudioPlayer();
 
-    _playerStateSubscription = _player!.playerStateStream.listen((playerState) {
-      final newState = _mapPlayerState(playerState);
-      _setState(newState);
-    });
+    _playerStateSubscription = _player!.playerStateStream.listen(
+      _handlePlayerState,
+    );
 
     _positionSubscription = _player!.positionStream.listen(_addPosition);
 
@@ -133,6 +133,7 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   Future<bool> loadTrack(AudioTrack track) async {
     try {
       _currentTrack = track;
+      _wantsPlayback = false;
       _setState(AudioPlaybackState.loading);
 
       await _player!.setAsset(track.assetPath);
@@ -174,6 +175,7 @@ class AudioPlaybackService implements AudioPlaybackBackend {
   @override
   Future<void> play() async {
     if (_currentTrack == null) return;
+    _wantsPlayback = true;
     try {
       if (_player != null &&
           _player!.processingState == ProcessingState.completed) {
@@ -200,8 +202,10 @@ class AudioPlaybackService implements AudioPlaybackBackend {
 
   @override
   Future<void> pause() async {
+    _wantsPlayback = false;
     try {
       await _player!.pause();
+      _syncStateFromPlayer();
     } catch (e) {
       _state = AudioPlaybackState.error;
       _addState(_state);
@@ -210,6 +214,7 @@ class AudioPlaybackService implements AudioPlaybackBackend {
 
   @override
   Future<void> stop() async {
+    _wantsPlayback = false;
     try {
       await _player!.stop();
       await _player!.seek(Duration.zero);
@@ -309,6 +314,27 @@ class AudioPlaybackService implements AudioPlaybackBackend {
     debugPrint(
       'AudioPlaybackService error code=${error.code} message=$message$indexPart',
     );
+  }
+
+  void _handlePlayerState(PlayerState playerState) {
+    if (!_wantsPlayback &&
+        playerState.playing &&
+        playerState.processingState != ProcessingState.completed) {
+      _player?.pause().catchError((Object error) {
+        _setState(AudioPlaybackState.error);
+        debugPrint('AudioPlayer.pause error: $error');
+      });
+      _setState(
+        playerState.processingState == ProcessingState.ready
+            ? AudioPlaybackState.paused
+            : _mapPlayerState(
+                PlayerState(false, playerState.processingState),
+              ),
+      );
+      return;
+    }
+
+    _setState(_mapPlayerState(playerState));
   }
 
   static AudioPlaybackState _mapPlayerState(PlayerState playerState) {

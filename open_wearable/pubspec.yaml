@@ -65,6 +65,8 @@ dependencies:
   path: ^1.9.1
   web: ^1.1.1
   http: ^1.6.0
+  audio_service: ^0.18.19
+  audio_session: ^0.2.3
   just_audio: 0.10.5
   metronome: ^2.0.8
   flutter_slider_drawer: ^3.0.2

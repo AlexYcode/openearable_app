@@ -104,6 +104,9 @@ class AudioController {
   /// Current playback state.
   AudioPlaybackState get state => _playbackService.state;
 
+  /// Underlying playback backend, exposed for OS media-session integration.
+  AudioPlaybackBackend get playbackBackend => _playbackService;
+
   /// Currently loaded track, or null if idle.
   AudioTrack? get currentTrack => _currentTrack;
 
