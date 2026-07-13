@@ -16,6 +16,15 @@ class HeartRateReading {
   /// For Polar, this is always true (assumed valid).
   final bool isHighQuality;
 
+  /// Recent Polar RR intervals in milliseconds, when available.
+  final List<int>? rrIntervalsMs;
+
+  /// Recent Polar HRV RMSSD in milliseconds, when available.
+  final double? rmssdMs;
+
+  /// Recent Polar HRV SDNN in milliseconds, when available.
+  final double? sdnnMs;
+
   /// Age of this reading in milliseconds since [receivedAt].
   int get ageMilliseconds =>
       DateTime.now().difference(receivedAt).inMilliseconds;
@@ -26,6 +35,9 @@ class HeartRateReading {
     required this.receivedAt,
     required this.isFresh,
     required this.isHighQuality,
+    this.rrIntervalsMs,
+    this.rmssdMs,
+    this.sdnnMs,
   });
 
   /// Creates an unavailable reading (no valid HR data).
@@ -34,7 +46,10 @@ class HeartRateReading {
     required this.receivedAt,
   })  : beatsPerMinute = null,
         isFresh = false,
-        isHighQuality = false;
+        isHighQuality = false,
+        rrIntervalsMs = null,
+        rmssdMs = null,
+        sdnnMs = null;
 
   @override
   String toString() =>

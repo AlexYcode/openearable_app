@@ -20,6 +20,8 @@ class TrialDerivedTimelineSample {
     'polar_hr',
     'polar_hr_age_ms',
     'polar_connected',
+    'polar_rmssd_ms',
+    'polar_sdnn_ms',
     'selected_hr_source',
     'selected_hr',
     'openearable_minus_polar_hr',
@@ -64,6 +66,8 @@ class TrialDerivedTimelineSample {
   final double? polarHr;
   final int? polarHrAgeMs;
   final bool? polarConnected;
+  final double? polarRmssdMs;
+  final double? polarSdnnMs;
   final String? selectedHrSource;
   final double? selectedHr;
   final double? openearableMinusPolarHr;
@@ -106,6 +110,8 @@ class TrialDerivedTimelineSample {
     this.polarHr,
     this.polarHrAgeMs,
     this.polarConnected,
+    this.polarRmssdMs,
+    this.polarSdnnMs,
     this.selectedHrSource,
     this.selectedHr,
     this.openearableMinusPolarHr,
@@ -149,6 +155,8 @@ class TrialDerivedTimelineSample {
     Object? polarHr = _unset,
     Object? polarHrAgeMs = _unset,
     Object? polarConnected = _unset,
+    Object? polarRmssdMs = _unset,
+    Object? polarSdnnMs = _unset,
     Object? selectedHrSource = _unset,
     Object? selectedHr = _unset,
     Object? openearableMinusPolarHr = _unset,
@@ -213,6 +221,10 @@ class TrialDerivedTimelineSample {
       polarConnected: polarConnected == _unset
           ? this.polarConnected
           : polarConnected as bool?,
+      polarRmssdMs:
+          polarRmssdMs == _unset ? this.polarRmssdMs : polarRmssdMs as double?,
+      polarSdnnMs:
+          polarSdnnMs == _unset ? this.polarSdnnMs : polarSdnnMs as double?,
       selectedHrSource: selectedHrSource == _unset
           ? this.selectedHrSource
           : selectedHrSource as String?,
@@ -289,6 +301,8 @@ class TrialDerivedTimelineSample {
       'polar_hr': polarHr,
       'polar_hr_age_ms': polarHrAgeMs,
       'polar_connected': polarConnected,
+      'polar_rmssd_ms': polarRmssdMs,
+      'polar_sdnn_ms': polarSdnnMs,
       'selected_hr_source': selectedHrSource,
       'selected_hr': selectedHr,
       'openearable_minus_polar_hr': openearableMinusPolarHr,
@@ -335,6 +349,8 @@ class TrialDerivedTimelineSample {
       polarHr: _toDouble(json['polar_hr']),
       polarHrAgeMs: _toInt(json['polar_hr_age_ms']),
       polarConnected: json['polar_connected'] as bool?,
+      polarRmssdMs: _toDouble(json['polar_rmssd_ms']),
+      polarSdnnMs: _toDouble(json['polar_sdnn_ms']),
       selectedHrSource: json['selected_hr_source'] as String?,
       selectedHr: _toDouble(json['selected_hr']),
       openearableMinusPolarHr: _toDouble(json['openearable_minus_polar_hr']),
@@ -380,6 +396,8 @@ class TrialDerivedTimelineSample {
       polarHr,
       polarHrAgeMs,
       polarConnected,
+      polarRmssdMs,
+      polarSdnnMs,
       selectedHrSource,
       selectedHr,
       openearableMinusPolarHr,

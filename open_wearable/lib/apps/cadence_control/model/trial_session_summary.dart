@@ -50,6 +50,9 @@ class TrialSessionSummary {
     'max_selected_hr',
     'min_selected_cadence',
     'max_selected_cadence',
+    'mean_polar_rmssd_ms',
+    'mean_polar_sdnn_ms',
+    'resting_heart_rate_snapshot_bpm',
   ];
 
   static const Object _unset = Object();
@@ -95,6 +98,9 @@ class TrialSessionSummary {
   final double? maxSelectedHr;
   final double? minSelectedCadence;
   final double? maxSelectedCadence;
+  final double? meanPolarRmssdMs;
+  final double? meanPolarSdnnMs;
+  final int? restingHeartRateSnapshotBpm;
 
   const TrialSessionSummary({
     required this.participantId,
@@ -138,6 +144,9 @@ class TrialSessionSummary {
     this.maxSelectedHr,
     this.minSelectedCadence,
     this.maxSelectedCadence,
+    this.meanPolarRmssdMs,
+    this.meanPolarSdnnMs,
+    this.restingHeartRateSnapshotBpm,
   });
 
   factory TrialSessionSummary.fromSamples({
@@ -158,6 +167,8 @@ class TrialSessionSummary {
     final List<double> selectedHrValues = <double>[];
     final List<double> openearableHrValues = <double>[];
     final List<double> polarHrValues = <double>[];
+    final List<double> polarRmssdValues = <double>[];
+    final List<double> polarSdnnValues = <double>[];
     final List<double> openearablePolarAbsError = <double>[];
     final List<double> openearablePolarAbsErrorGoodQuality = <double>[];
     final List<double> cadenceValues = <double>[];
@@ -181,6 +192,12 @@ class TrialSessionSummary {
       }
       if (sample.polarHr != null) {
         polarHrValues.add(sample.polarHr!);
+      }
+      if (sample.polarRmssdMs != null) {
+        polarRmssdValues.add(sample.polarRmssdMs!);
+      }
+      if (sample.polarSdnnMs != null) {
+        polarSdnnValues.add(sample.polarSdnnMs!);
       }
 
       if (sample.openearableHr != null && sample.polarHr != null) {
@@ -306,6 +323,9 @@ class TrialSessionSummary {
       maxSelectedHr: _maximum(selectedHrValues),
       minSelectedCadence: _minimum(cadenceValues),
       maxSelectedCadence: _maximum(cadenceValues),
+      meanPolarRmssdMs: _mean(polarRmssdValues),
+      meanPolarSdnnMs: _mean(polarSdnnValues),
+      restingHeartRateSnapshotBpm: metadata.restingHeartRateSnapshotBpm,
     );
   }
 
@@ -351,6 +371,9 @@ class TrialSessionSummary {
     Object? maxSelectedHr = _unset,
     Object? minSelectedCadence = _unset,
     Object? maxSelectedCadence = _unset,
+    Object? meanPolarRmssdMs = _unset,
+    Object? meanPolarSdnnMs = _unset,
+    Object? restingHeartRateSnapshotBpm = _unset,
   }) {
     return TrialSessionSummary(
       participantId: participantId == _unset
@@ -464,6 +487,15 @@ class TrialSessionSummary {
       maxSelectedCadence: maxSelectedCadence == _unset
           ? this.maxSelectedCadence
           : maxSelectedCadence as double?,
+      meanPolarRmssdMs: meanPolarRmssdMs == _unset
+          ? this.meanPolarRmssdMs
+          : meanPolarRmssdMs as double?,
+      meanPolarSdnnMs: meanPolarSdnnMs == _unset
+          ? this.meanPolarSdnnMs
+          : meanPolarSdnnMs as double?,
+      restingHeartRateSnapshotBpm: restingHeartRateSnapshotBpm == _unset
+          ? this.restingHeartRateSnapshotBpm
+          : restingHeartRateSnapshotBpm as int?,
     );
   }
 
@@ -511,6 +543,9 @@ class TrialSessionSummary {
       'max_selected_hr': maxSelectedHr,
       'min_selected_cadence': minSelectedCadence,
       'max_selected_cadence': maxSelectedCadence,
+      'mean_polar_rmssd_ms': meanPolarRmssdMs,
+      'mean_polar_sdnn_ms': meanPolarSdnnMs,
+      'resting_heart_rate_snapshot_bpm': restingHeartRateSnapshotBpm,
     };
   }
 
@@ -562,6 +597,10 @@ class TrialSessionSummary {
       maxSelectedHr: _toDouble(json['max_selected_hr']),
       minSelectedCadence: _toDouble(json['min_selected_cadence']),
       maxSelectedCadence: _toDouble(json['max_selected_cadence']),
+      meanPolarRmssdMs: _toDouble(json['mean_polar_rmssd_ms']),
+      meanPolarSdnnMs: _toDouble(json['mean_polar_sdnn_ms']),
+      restingHeartRateSnapshotBpm:
+          _toInt(json['resting_heart_rate_snapshot_bpm']),
     );
   }
 
@@ -608,6 +647,9 @@ class TrialSessionSummary {
       maxSelectedHr,
       minSelectedCadence,
       maxSelectedCadence,
+      meanPolarRmssdMs,
+      meanPolarSdnnMs,
+      restingHeartRateSnapshotBpm,
     ].map(TrialCsvUtils.escapeCsvValue).toList(growable: false);
   }
 

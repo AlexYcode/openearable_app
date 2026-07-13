@@ -29,6 +29,8 @@ class RunSessionCard extends StatefulWidget {
   final Future<void> Function()? onMarkExternalQuestionnaireCompleted;
   final Future<void> Function()? onSkipExternalQuestionnaire;
   final Future<void> Function(TrialFeedback? feedback)? onCompleteSession;
+  final Future<void> Function()? onRecordRestingHeartRateSnapshot;
+  final String? restingHeartRateSnapshotLabel;
 
   const RunSessionCard({
     super.key,
@@ -47,6 +49,8 @@ class RunSessionCard extends StatefulWidget {
     this.onMarkExternalQuestionnaireCompleted,
     this.onSkipExternalQuestionnaire,
     this.onCompleteSession,
+    this.onRecordRestingHeartRateSnapshot,
+    this.restingHeartRateSnapshotLabel,
   });
 
   @override
@@ -175,25 +179,6 @@ class _RunSessionCardState extends State<RunSessionCard> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 8),
-/*           DropdownButtonFormField<int?>(
-            initialValue: _feelingScale,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Feeling scale',
-              helperText:
-                  // '-5 very weak, -3 weak, -1 little weak, 0 neutral, +1 little strong, +3 strong, +5 very strong',
-                  '-5 very weak, +5 very strong',
-            ),
-            items: List<DropdownMenuItem<int?>>.generate(
-              11,
-              (index) => DropdownMenuItem<int?>(
-                value: index - 5,
-                child: Text('${index - 5}'),
-              ),
-            ),
-            onChanged: (value) => setState(() => _feelingScale = value),
-          ), */
-
           DropdownButtonFormField<int?>(
             initialValue: _feelingScale,
             isExpanded: true,
@@ -215,25 +200,6 @@ class _RunSessionCardState extends State<RunSessionCard> {
             onChanged: (value) => setState(() => _feelingScale = value),
           ),
           const SizedBox(height: 8),
-/*           DropdownButtonFormField<int?>(
-            initialValue: _feltArousalScale,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Felt arousal',
-              helperText:
-                  // '1 low arousal (relaxation, boredom, calmness), 6 high arousal (excitement, anxiety, anger)',
-                  '1 low arousal (relaxation, etc), 6 high arousal (excitement, etc)',
-            ),
-            items: List<DropdownMenuItem<int?>>.generate(
-              6,
-              (index) => DropdownMenuItem<int?>(
-                value: index + 1,
-                child: Text('${index + 1}'),
-              ),
-            ),
-            onChanged: (value) => setState(() => _feltArousalScale = value),
-          ), */
-
           DropdownButtonFormField<int?>(
             initialValue: _feltArousalScale,
             isExpanded: true,
@@ -255,25 +221,6 @@ class _RunSessionCardState extends State<RunSessionCard> {
             onChanged: (value) => setState(() => _feltArousalScale = value),
           ),
           const SizedBox(height: 8),
-/*           DropdownButtonFormField<double?>(
-            initialValue: _rpeCr10,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'RPE CR10',
-              helperText:
-                  // '1 very light, 2 light, 3 moderate, 4 somewhat hard, 5 hard, 6 hard, 7 very hard, 8 very hard, 9 extremely hard, 10 maximum',
-                  '1 very light,3 moderate,5 hard,8 very hard,10 maximum',
-            ),
-            items: List<DropdownMenuItem<double?>>.generate(
-              10,
-              (index) => DropdownMenuItem<double?>(
-                value: index + 1,
-                child: Text((index + 1).toString()),
-              ),
-            ),
-            onChanged: (value) => setState(() => _rpeCr10 = value),
-          ), */
-
           DropdownButtonFormField<double?>(
             initialValue: _rpeCr10,
             isExpanded: true,
@@ -615,6 +562,25 @@ class _RunSessionCardState extends State<RunSessionCard> {
               ],
             ),
             const SizedBox(height: 8),
+            if (snap.phase == RunSessionPhase.setup && !snap.started) ...[
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: widget.onRecordRestingHeartRateSnapshot,
+                    icon: const Icon(Icons.favorite_outline),
+                    label: const Text('Record resting HR snapshot'),
+                  ),
+                  Text(
+                    widget.restingHeartRateSnapshotLabel ??
+                        'Resting HR snapshot: not recorded',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             if (snap.phase == RunSessionPhase.feedback)
               _buildFeedbackControls(context),
             Wrap(
@@ -633,7 +599,9 @@ class _RunSessionCardState extends State<RunSessionCard> {
                         ? null
                         : _completeSession,
                     child: Text(
-                      _completingSession ? 'Completing...' : 'Complete Session',
+                      _completingSession
+                          ? 'Continuing...'
+                          : 'Continue to Cooldown',
                     ),
                   ),
                 if (snap.phase == RunSessionPhase.completed ||

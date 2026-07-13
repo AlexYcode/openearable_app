@@ -135,7 +135,10 @@ class TrialFileWriter {
         'utc_timestamp',
         'device_timestamp',
         'hr_bpm',
-        'rr_interval_ms'
+        'rr_interval_ms',
+        'rr_intervals_ms',
+        'polar_rmssd_ms',
+        'polar_sdnn_ms'
       ],
     );
     await _writeRawHeader(

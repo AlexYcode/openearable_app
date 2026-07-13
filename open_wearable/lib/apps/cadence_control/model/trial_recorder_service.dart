@@ -277,6 +277,9 @@ class TrialRecorderService {
         sample.sourceTimestamp,
         sample.beatsPerMinute,
         null,
+        sample.rrIntervalsMs?.join('|'),
+        sample.rmssdMs,
+        sample.sdnnMs,
       ],
     );
   }

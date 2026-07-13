@@ -77,9 +77,7 @@ void main() {
     controller.dispose();
   });
 
-  test(
-      'targetRun ticks to cooldown and cooldown cannot complete before guidance',
-      () {
+  test('targetRun ticks to feedback before cooldown', () {
     final controller = RunSessionController(
       config: const RunSessionConfig(
         warmupDuration: Duration(seconds: 1),
@@ -91,7 +89,12 @@ void main() {
     controller.startSession();
     controller.tickOneSecond(); // warmup complete -> targetRun
     controller.tickOneSecond(); // targetRun 1s
-    controller.tickOneSecond(); // targetRun complete -> cooldown starts
+    controller.tickOneSecond(); // targetRun complete -> feedback starts
+    expect(controller.currentPhase, RunSessionPhase.feedback);
+
+    controller.tickOneSecond();
+    expect(controller.currentPhase, RunSessionPhase.feedback);
+    controller.completeSession();
     expect(controller.currentPhase, RunSessionPhase.cooldown);
 
     // try to complete cooldown prematurely
@@ -104,12 +107,12 @@ void main() {
     controller.tickOneSecond();
     // now allowed
     controller.completeCooldown();
-    expect(controller.currentPhase, RunSessionPhase.feedback);
+    expect(controller.currentPhase, RunSessionPhase.completed);
 
     controller.dispose();
   });
 
-  test('feedback requires explicit completion to reach completed', () {
+  test('feedback requires explicit completion to begin cooldown', () {
     final controller = RunSessionController(
       config: const RunSessionConfig(
         warmupDuration: Duration(seconds: 1),
@@ -121,17 +124,31 @@ void main() {
 
     controller.startSession(); // warmup
     controller.tickOneSecond(); // targetRun
-    controller.tickOneSecond(); // cooldown
-    // guidance not yet complete
-    expect(controller.currentPhase, RunSessionPhase.cooldown);
-    // tick guidance enough
-    controller.tickOneSecond();
-    expect(controller.state.canCompleteCooldown, isTrue);
-    controller.completeCooldown();
-    expect(controller.currentPhase, RunSessionPhase.feedback);
+    controller.tickOneSecond(); // feedback
     // feedback should not auto-complete on ticks
     controller.tickOneSecond();
     expect(controller.currentPhase, RunSessionPhase.feedback);
+    controller.completeSession();
+    expect(controller.currentPhase, RunSessionPhase.cooldown);
+    controller.tickOneSecond();
+    expect(controller.state.canCompleteCooldown, isTrue);
+    controller.completeCooldown();
+    expect(controller.currentPhase, RunSessionPhase.completed);
+    controller.dispose();
+  });
+
+  test('zero cooldown completes directly after feedback', () {
+    final controller = RunSessionController(
+      config: const RunSessionConfig(
+        warmupDuration: Duration(seconds: 1),
+        targetRunDuration: Duration(seconds: 1),
+        minimumCooldownGuidanceDuration: Duration.zero,
+      ),
+    );
+
+    controller.startSession();
+    controller.tickOneSecond(); // targetRun
+    controller.tickOneSecond(); // feedback
     controller.completeSession();
     expect(controller.currentPhase, RunSessionPhase.completed);
     controller.dispose();
@@ -149,13 +166,11 @@ void main() {
 
     // Completed -> reset
     controller.startSession();
-    controller.tickOneSecond();
-    controller.tickOneSecond();
-    controller.tickOneSecond();
-    controller.tickOneSecond();
+    controller.tickOneSecond(); // targetRun
+    controller.tickOneSecond(); // feedback
+    controller.completeSession(); // cooldown
     controller.tickOneSecond(); // guidance elapsed
-    controller.completeCooldown();
-    controller.completeSession();
+    controller.completeCooldown(); // completed
     expect(controller.currentPhase, RunSessionPhase.completed);
     controller.resetSession();
     expect(controller.currentPhase, RunSessionPhase.setup);
@@ -224,7 +239,9 @@ void main() {
       ),
     );
     c4.startSession();
-    c4.tickOneSecond(); // target->cooldown
+    c4.tickOneSecond(); // targetRun
+    c4.tickOneSecond(); // feedback
+    c4.completeSession(); // cooldown
     c4.confirmEarlyStop();
     expect(c4.earlyStopped, true);
     expect(c4.currentPhase, RunSessionPhase.earlyStopped);

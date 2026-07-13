@@ -358,6 +358,9 @@ void main() {
           receivedAt: DateTime.utc(2026, 6, 25, 10, 0),
           isFresh: true,
           isHighQuality: true,
+          rrIntervalsMs: const <int>[800, 820],
+          rmssdMs: 20,
+          sdnnMs: 14,
         ),
       );
 
@@ -379,6 +382,11 @@ void main() {
       expect(accelLines.length, 2);
       expect(gyroLines.length, 2);
       expect(polarLines.length, 2);
+      expect(
+        polarLines.first,
+        'utc_timestamp,device_timestamp,hr_bpm,rr_interval_ms,rr_intervals_ms,polar_rmssd_ms,polar_sdnn_ms',
+      );
+      expect(polarLines.last, contains('800|820,20.0,14.0'));
     });
 
     test('session folder name does not include sensitive labels', () async {
