@@ -17,7 +17,9 @@ import 'package:open_wearable/apps/cadence_control/model/audio_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/audio_playback_service.dart';
 import 'package:open_wearable/apps/cadence_control/model/audio_track.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_audio_settings.dart';
+import 'package:open_wearable/apps/cadence_control/model/cadence_media_handler.dart';
 import 'package:open_wearable/apps/cadence_control/model/cadence_profile_settings.dart';
+import 'package:open_wearable/apps/cadence_control/model/earable_button_control_policy.dart';
 import 'package:open_wearable/apps/cadence_control/model/heart_rate_zone.dart';
 import 'package:open_wearable/apps/cadence_control/model/metronome_controller.dart';
 import 'package:open_wearable/apps/cadence_control/model/ppg_filter.dart';
@@ -98,6 +100,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   StreamSubscription<double>? _audioSpeedSubscription;
   StreamSubscription<int>? _audioEffectiveBpmSubscription;
   StreamSubscription<AudioPlaybackState>? _audioStateSubscription;
+  StreamSubscription<ButtonEvent>? _earableButtonSubscription;
+  final EarableButtonEdgeFilter _earableButtonEdgeFilter =
+      EarableButtonEdgeFilter();
   AudioTrack? _currentAudioTrack;
   double _audioPlaybackSpeed = 1.0;
   int _audioEffectiveBpm = 0;
@@ -107,6 +112,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   StreamSubscription<bool>? _metronomePlayingSubscription;
   int _metronomeBpm = 120;
   bool _metronomePlaying = false;
+  Timer? _earableButtonClickTimer;
+  int _earableButtonPendingClicks = 0;
   // adaptive controller state
   AdaptiveTempoController? _adaptiveController;
   AdaptiveTempoDecision? _lastAdaptiveDecision;
@@ -288,6 +295,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         _gyroScaleToRadPerSecond(widget.gyroscopeSensor);
 
     if (widget.gyroscopeSensor != null && _cadenceGyroscopeStream != null) {
+    if (widget.gyroscopeSensor != null && _cadenceGyroscopeStream != null) {
       _cadenceGyroSubscription = _cadenceGyroscopeStream!.listen((sample) {
         latestGyroSample = sample;
         latestGyroReceivedAt = DateTime.now();
@@ -326,7 +334,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       _latestCadenceQuality = cr.quality;
     });
     if (mounted) setState(() {});
-  }
+  }}
 
   double _gyroScaleToRadPerSecond(Sensor? sensor) {
     if (sensor == null) {
@@ -543,6 +551,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _audioController = controller;
     controller.initialize();
     await controller.setVolumePercent(_settings.assetAudioVolumePercent);
+    cadenceMediaHandler.attach(controller);
+    _syncCadenceMediaRecordingMode();
+    _subscribeEarableButtonEvents();
 
     _audioTrackSubscription = controller.currentTrackStream.listen((track) {
       if (!mounted) {
@@ -584,6 +595,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       setState(() {
         _audioPlaybackState = state;
       });
+      _syncCadenceMediaRecordingMode();
     });
 
     final initialTrack = AudioTrackCatalog.allTracks.first;
@@ -635,6 +647,73 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         });
       },
     );
+  }
+
+  bool get _isTrialRecordingActive =>
+      _trialRecorder?.state.phase == TrialRecordingPhase.recording;
+
+  void _syncCadenceMediaRecordingMode() {
+    cadenceMediaHandler.setSessionRecording(_isTrialRecordingActive);
+  }
+
+  void _subscribeEarableButtonEvents() {
+    final buttonManager = widget.wearable.getCapability<ButtonManager>();
+    if (buttonManager == null) {
+      return;
+    }
+
+    unawaited(_earableButtonSubscription?.cancel());
+    _earableButtonSubscription = buttonManager.buttonEvents.listen(
+      _handleEarableButtonEvent,
+      onError: (error) {
+        debugPrint('[earable button] subscription error: $error');
+      },
+    );
+  }
+
+  void _handleEarableButtonEvent(ButtonEvent event) {
+    if (event == ButtonEvent.pressed) {
+      _earableButtonEdgeFilter.registerPressed();
+      return;
+    }
+
+    if (!_earableButtonEdgeFilter.registerReleased()) {
+      return;
+    }
+
+    _earableButtonPendingClicks += 1;
+    _earableButtonClickTimer?.cancel();
+    _earableButtonClickTimer = Timer(const Duration(milliseconds: 320), () {
+      final clicks = _earableButtonPendingClicks;
+      _earableButtonPendingClicks = 0;
+      _earableButtonClickTimer = null;
+
+      if (clicks >= 2) {
+        unawaited(_handleEarableButtonClick(EarableButtonClick.doubleClick));
+      } else if (clicks == 1) {
+        unawaited(_handleEarableButtonClick(EarableButtonClick.single));
+      }
+    });
+  }
+
+  Future<void> _handleEarableButtonClick(EarableButtonClick click) async {
+    final command = EarableButtonControlPolicy.commandForClick(
+      click: click,
+      isSessionRecording: _isTrialRecordingActive,
+    );
+
+    switch (command) {
+      case EarableButtonAudioCommand.deferToMediaSession:
+        // Android's media session handles play/pause for this same physical
+        // press. Do not process the duplicate BLE event outside a session.
+        break;
+      case EarableButtonAudioCommand.nextTrack:
+        await cadenceMediaHandler.skipToNext();
+        break;
+      case EarableButtonAudioCommand.previousTrack:
+        await cadenceMediaHandler.skipToPrevious();
+        break;
+    }
   }
 
   void _initializePipeline() {
@@ -839,6 +918,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   void _handleNewSession() {
     final recorder = _trialRecorder;
     _trialRecorder = null;
+    _syncCadenceMediaRecordingMode();
     _lastRecordedEpochSecond = null;
     _lastAdaptivePhase = null;
     _trialExternalQuestionnaireStatus = null;
@@ -1165,6 +1245,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _trialSessionSequenceNumber += 1;
     _lastRecordedEpochSecond = null;
     _startTrialRawSubscriptions(recorder);
+    _syncCadenceMediaRecordingMode();
     if (mounted) {
       setState(() {});
     }
@@ -1277,6 +1358,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
     );
     _cancelTrialRawSubscriptions();
+    _syncCadenceMediaRecordingMode();
     if (mounted) {
       setState(() {});
     }
@@ -1297,6 +1379,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
     );
     _cancelTrialRawSubscriptions();
+    _syncCadenceMediaRecordingMode();
     if (mounted) {
       setState(() {});
     }
@@ -1720,6 +1803,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     unawaited(_audioStateSubscription?.cancel());
     unawaited(_metronomeTickSubscription?.cancel());
     unawaited(_metronomePlayingSubscription?.cancel());
+    unawaited(_earableButtonSubscription?.cancel());
+    _earableButtonClickTimer?.cancel();
+    cadenceMediaHandler.detach();
     unawaited(_audioController?.dispose());
     unawaited(_metronomeController?.dispose());
     unawaited(_interviewAudioSub?.cancel());
@@ -2108,31 +2194,31 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   // }
 
   Future<void> _playAudio() async {
-    await _audioController?.play();
+    await cadenceMediaHandler.play();
   }
 
   Future<void> _pauseAudio() async {
-    await _audioController?.pause();
+    await cadenceMediaHandler.pause();
   }
 
   Future<void> _stopAudio() async {
-    await _audioController?.stop();
+    await cadenceMediaHandler.stop();
   }
 
   Future<void> _nextAudioTrack() async {
-    await _audioController?.nextTrack();
+    await cadenceMediaHandler.skipToNext();
   }
 
   Future<void> _previousAudioTrack() async {
-    await _audioController?.previousTrack();
+    await cadenceMediaHandler.skipToPrevious();
   }
 
   Future<void> _slowerAudio() async {
-    await _audioController?.slowerManual();
+    await cadenceMediaHandler.rewind();
   }
 
   Future<void> _fasterAudio() async {
-    await _audioController?.fasterManual();
+    await cadenceMediaHandler.fastForward();
   }
 
   Future<void> _selectManualBaseBpm(int bpm) async {

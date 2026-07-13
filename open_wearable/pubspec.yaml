@@ -58,6 +58,8 @@ dependencies:
   go_router: ^14.6.2
   http: ^1.6.0
   audioplayers: ^6.6.0
+  audio_service: ^0.18.19
+  audio_session: ^0.2.3
   just_audio: 0.10.5
   metronome: ^2.0.8
   wakelock_plus: ^1.4.0
