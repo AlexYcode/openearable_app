@@ -235,6 +235,8 @@ class CadenceProfileSettings {
     1800,
   ];
   static const List<int> allowedCooldownGuidanceOptionsSeconds = <int>[
+    0,
+    30,
     60,
     120,
     180,

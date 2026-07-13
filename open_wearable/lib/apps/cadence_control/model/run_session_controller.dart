@@ -144,13 +144,11 @@ class RunSessionController {
         _transitionTo(RunSessionPhase.targetRun, config.targetRunDuration);
         break;
       case RunSessionPhase.targetRun:
-        _transitionTo(
-          RunSessionPhase.cooldown,
-          config.minimumCooldownGuidanceDuration,
-        );
+        _transitionTo(RunSessionPhase.feedback, Duration.zero);
         break;
       case RunSessionPhase.cooldown:
-        // Do not auto-transition from cooldown -> feedback, allow manual completion via `completeCooldown()`.
+        // Do not auto-complete cooldown; allow manual completion via
+        // `completeCooldown()` so the supervisor controls the final stop.
         _phaseRemaining = Duration.zero;
         _emit();
         break;
@@ -187,16 +185,14 @@ class RunSessionController {
   void completeCooldown() {
     if (_phase != RunSessionPhase.cooldown) return;
     if (_cooldownGuidanceElapsed >= config.minimumCooldownGuidanceDuration) {
-      _transitionTo(RunSessionPhase.feedback, Duration.zero);
+      _transitionTo(RunSessionPhase.completed, Duration.zero);
     }
     _emit();
   }
 
   void openFeedback() {
-    // Guarded: only allow opening feedback when cooldown guidance elapsed
-    // reaches minimum. This protects against accidental setup->feedback.
-    if (_phase != RunSessionPhase.cooldown) return;
-    if (_cooldownGuidanceElapsed >= config.minimumCooldownGuidanceDuration) {
+    // Debug/testing helper: only allow explicit feedback from target run.
+    if (_phase == RunSessionPhase.targetRun) {
       _transitionTo(RunSessionPhase.feedback, Duration.zero);
     }
     _emit();
@@ -204,7 +200,14 @@ class RunSessionController {
 
   void completeSession() {
     if (_phase != RunSessionPhase.feedback) return;
-    _transitionTo(RunSessionPhase.completed, Duration.zero);
+    if (config.minimumCooldownGuidanceDuration <= Duration.zero) {
+      _transitionTo(RunSessionPhase.completed, Duration.zero);
+    } else {
+      _transitionTo(
+        RunSessionPhase.cooldown,
+        config.minimumCooldownGuidanceDuration,
+      );
+    }
   }
 
   void confirmEarlyStop() {

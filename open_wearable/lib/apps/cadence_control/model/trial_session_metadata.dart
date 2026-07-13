@@ -17,6 +17,9 @@ class TrialSessionMetadata {
   final double? heightCm;
   final double? weightKg;
   final int? restingHeartRateBpm;
+  final int? restingHeartRateSnapshotBpm;
+  final String? restingHeartRateSnapshotSource;
+  final DateTime? restingHeartRateSnapshotAtUtc;
   final int? enteredHrMax;
   final double? estimatedHrMax;
   final int? usedHrMax;
@@ -64,6 +67,9 @@ class TrialSessionMetadata {
     this.heightCm,
     this.weightKg,
     this.restingHeartRateBpm,
+    this.restingHeartRateSnapshotBpm,
+    this.restingHeartRateSnapshotSource,
+    this.restingHeartRateSnapshotAtUtc,
     this.enteredHrMax,
     this.estimatedHrMax,
     this.usedHrMax,
@@ -112,6 +118,9 @@ class TrialSessionMetadata {
     Object? heightCm = _unset,
     Object? weightKg = _unset,
     Object? restingHeartRateBpm = _unset,
+    Object? restingHeartRateSnapshotBpm = _unset,
+    Object? restingHeartRateSnapshotSource = _unset,
+    Object? restingHeartRateSnapshotAtUtc = _unset,
     Object? enteredHrMax = _unset,
     Object? estimatedHrMax = _unset,
     Object? usedHrMax = _unset,
@@ -167,6 +176,15 @@ class TrialSessionMetadata {
       restingHeartRateBpm: restingHeartRateBpm == _unset
           ? this.restingHeartRateBpm
           : restingHeartRateBpm as int?,
+      restingHeartRateSnapshotBpm: restingHeartRateSnapshotBpm == _unset
+          ? this.restingHeartRateSnapshotBpm
+          : restingHeartRateSnapshotBpm as int?,
+      restingHeartRateSnapshotSource: restingHeartRateSnapshotSource == _unset
+          ? this.restingHeartRateSnapshotSource
+          : restingHeartRateSnapshotSource as String?,
+      restingHeartRateSnapshotAtUtc: restingHeartRateSnapshotAtUtc == _unset
+          ? this.restingHeartRateSnapshotAtUtc
+          : restingHeartRateSnapshotAtUtc as DateTime?,
       enteredHrMax:
           enteredHrMax == _unset ? this.enteredHrMax : enteredHrMax as int?,
       estimatedHrMax: estimatedHrMax == _unset
@@ -276,6 +294,10 @@ class TrialSessionMetadata {
       'height_cm': heightCm,
       'weight_kg': weightKg,
       'resting_heart_rate_bpm': restingHeartRateBpm,
+      'resting_heart_rate_snapshot_bpm': restingHeartRateSnapshotBpm,
+      'resting_heart_rate_snapshot_source': restingHeartRateSnapshotSource,
+      'resting_heart_rate_snapshot_at_utc':
+          restingHeartRateSnapshotAtUtc?.toUtc().toIso8601String(),
       'entered_hr_max': enteredHrMax,
       'estimated_hr_max': estimatedHrMax,
       'used_hr_max': usedHrMax,
@@ -327,6 +349,12 @@ class TrialSessionMetadata {
       heightCm: _toDouble(json['height_cm']),
       weightKg: _toDouble(json['weight_kg']),
       restingHeartRateBpm: _toInt(json['resting_heart_rate_bpm']),
+      restingHeartRateSnapshotBpm:
+          _toInt(json['resting_heart_rate_snapshot_bpm']),
+      restingHeartRateSnapshotSource:
+          json['resting_heart_rate_snapshot_source'] as String?,
+      restingHeartRateSnapshotAtUtc:
+          _toDateTime(json['resting_heart_rate_snapshot_at_utc']),
       enteredHrMax: _toInt(json['entered_hr_max']),
       estimatedHrMax: _toDouble(json['estimated_hr_max']),
       usedHrMax: _toInt(json['used_hr_max']),

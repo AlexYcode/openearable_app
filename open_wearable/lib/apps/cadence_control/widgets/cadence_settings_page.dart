@@ -13,10 +13,14 @@ import 'package:open_wearable/apps/cadence_control/model/trial_feedback_mode.dar
 
 class CadenceSettingsPage extends StatefulWidget {
   final CadenceProfileSettings initialSettings;
+  final Future<int?> Function()? onRecordRestingHeartRateSnapshot;
+  final String? restingHeartRateSnapshotLabel;
 
   const CadenceSettingsPage({
     super.key,
     required this.initialSettings,
+    this.onRecordRestingHeartRateSnapshot,
+    this.restingHeartRateSnapshotLabel,
   });
 
   @override
@@ -472,6 +476,20 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     return bpm.toStringAsFixed(1);
   }
 
+  Future<void> _recordRestingHeartRateSnapshot() async {
+    final callback = widget.onRecordRestingHeartRateSnapshot;
+    if (callback == null) {
+      return;
+    }
+    final bpm = await callback();
+    if (!mounted || bpm == null) {
+      return;
+    }
+    setState(() {
+      _restingHeartRateController.text = bpm.toString();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final previewSettings = _previewSettings();
@@ -554,7 +572,7 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Height (optional)',
+                    labelText: 'Height',
                     suffixText: 'cm',
                   ),
                   validator:
@@ -566,22 +584,49 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Weight (optional)',
+                    labelText: 'Weight',
                     suffixText: 'kg',
                   ),
                   validator:
                       CadenceProfileSettings.validateOptionalPositiveNumber,
                 ),
                 const SizedBox(height: 10),
-                TextFormField(
-                  controller: _restingHeartRateController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Resting heart rate (optional)',
-                    suffixText: 'BPM',
-                  ),
-                  validator: CadenceProfileSettings.validateRestingHeartRate,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _restingHeartRateController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Resting heart rate',
+                          suffixText: 'BPM',
+                        ),
+                        validator:
+                            CadenceProfileSettings.validateRestingHeartRate,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: OutlinedButton.icon(
+                        onPressed: widget.onRecordRestingHeartRateSnapshot ==
+                                null
+                            ? null
+                            : _recordRestingHeartRateSnapshot,
+                        icon: const Icon(Icons.monitor_heart_outlined),
+                        label: const Text('Snapshot'),
+                      ),
+                    ),
+                  ],
                 ),
+                if (widget.restingHeartRateSnapshotLabel != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.restingHeartRateSnapshotLabel!,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: _measuredMaxHeartRateController,

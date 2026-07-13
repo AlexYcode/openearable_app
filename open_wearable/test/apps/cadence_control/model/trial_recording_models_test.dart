@@ -69,6 +69,9 @@ void main() {
         heightCm: 178.5,
         weightKg: 72.3,
         restingHeartRateBpm: 54,
+        restingHeartRateSnapshotBpm: 56,
+        restingHeartRateSnapshotSource: 'polar',
+        restingHeartRateSnapshotAtUtc: DateTime.utc(2026, 6, 1, 11, 55),
         measuredHrMaxSource: 'lab',
         usuallyRunsWithMusic: true,
         weatherCondition: 'sunny',
@@ -168,6 +171,8 @@ void main() {
       expect(roundtripMetadata.heightCm, 178.5);
       expect(roundtripMetadata.weightKg, 72.3);
       expect(roundtripMetadata.restingHeartRateBpm, 54);
+      expect(roundtripMetadata.restingHeartRateSnapshotBpm, 56);
+      expect(roundtripMetadata.restingHeartRateSnapshotSource, 'polar');
       expect(roundtripMetadata.measuredHrMaxSource, 'lab');
       expect(roundtripMetadata.usuallyRunsWithMusic, isTrue);
       expect(roundtripMetadata.weatherCondition, 'sunny');
@@ -235,6 +240,8 @@ void main() {
         'polar_hr',
         'polar_hr_age_ms',
         'polar_connected',
+        'polar_rmssd_ms',
+        'polar_sdnn_ms',
         'selected_hr_source',
         'selected_hr',
         'openearable_minus_polar_hr',
@@ -334,6 +341,9 @@ void main() {
         'max_selected_hr',
         'min_selected_cadence',
         'max_selected_cadence',
+        'mean_polar_rmssd_ms',
+        'mean_polar_sdnn_ms',
+        'resting_heart_rate_snapshot_bpm',
       ];
       expect(TrialSessionSummary.csvHeader, expected);
     });

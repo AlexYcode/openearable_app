@@ -117,10 +117,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   // adaptive controller state
   AdaptiveTempoController? _adaptiveController;
   AdaptiveTempoDecision? _lastAdaptiveDecision;
+  StreamSubscription<double?>? _openEarableHrSubscription;
   StreamSubscription<SelectedHeartRateReading?>? _selectedHrSubscription;
   StreamSubscription<CadenceReading?>? _cadenceSubscription;
   StreamSubscription<RunSessionStateSnapshot>? _runSessionStateSub;
   double? _latestSelectedHrBpm;
+  double? _latestOpenEarableHrBpm;
   bool _latestSelectedHrValid = false;
   SelectedHeartRateReading? _latestSelectedHeartRateReading;
   double? _latestMeasuredCadenceSpm;
@@ -134,6 +136,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
   TrialParticipantRef? _trialParticipantRef;
   TrialRecorderService? _trialRecorder;
   TrialExternalQuestionnaireStatus? _trialExternalQuestionnaireStatus;
+  TrialFeedback? _trialFeedback;
+  int? _restingHeartRateSnapshotBpm;
+  String? _restingHeartRateSnapshotSource;
+  DateTime? _restingHeartRateSnapshotAtUtc;
   InterviewAudioRecorder? _interviewAudioRecorder;
   StreamSubscription<TrialInterviewAudioMetadata>? _interviewAudioSub;
   TrialInterviewAudioMetadata? _trialInterviewAudioMetadata;
@@ -405,13 +411,6 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       } catch (error) {
         debugPrint('[trial recording] stop completed failed: $error');
       }
-      return;
-    }
-
-    if (snap.phase == RunSessionPhase.feedback) {
-      // Timeline and raw sensor capture end with cooldown; the recorder remains
-      // open only so feedback/questionnaire metadata can still be persisted.
-      _cancelTrialRawSubscriptions();
       return;
     }
 
@@ -728,6 +727,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _trialOpenEarableAccelerometerStream = null;
     _trialOpenEarableGyroscopeStream = null;
     _trialPolarHeartRateStream = null;
+    unawaited(_openEarableHrSubscription?.cancel());
+    _openEarableHrSubscription = null;
+    _latestOpenEarableHrBpm = null;
 
     // If no PPG sensor, we can only display HR data (no cadence, no PPG signal)
     if (ppgSensor == null) {
@@ -878,6 +880,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     }
 
     final rawHeartRateStream = ppgFilter.heartRateStream.asBroadcastStream();
+    unawaited(_openEarableHrSubscription?.cancel());
+    _openEarableHrSubscription = rawHeartRateStream.listen((bpm) {
+      if (bpm != null && bpm.isFinite) {
+        _latestOpenEarableHrBpm = bpm;
+      }
+    });
     Stream<HeartRateReading>? openEarableHrReadingStream;
     Stream<HeartRateReading>? polarHrReadingStream;
     DualHrService? dualHrService;
@@ -922,6 +930,10 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _lastRecordedEpochSecond = null;
     _lastAdaptivePhase = null;
     _trialExternalQuestionnaireStatus = null;
+    _trialFeedback = null;
+    _restingHeartRateSnapshotBpm = null;
+    _restingHeartRateSnapshotSource = null;
+    _restingHeartRateSnapshotAtUtc = null;
     _trialInterviewAudioMetadata = null;
     _interviewAudioConsentConfirmed = false;
     _cancelTrialRawSubscriptions();
@@ -992,6 +1004,41 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     );
   }
 
+  String? _restingHeartRateSnapshotLabel() {
+    final bpm = _restingHeartRateSnapshotBpm;
+    final capturedAt = _restingHeartRateSnapshotAtUtc;
+    if (bpm == null || capturedAt == null) {
+      return null;
+    }
+    final source = _restingHeartRateSnapshotSource ?? 'unknown';
+    final localTime = capturedAt.toLocal().toString().split('.').first;
+    return 'Resting HR snapshot: $bpm BPM ($source, $localTime)';
+  }
+
+  Future<int?> _captureRestingHeartRateSnapshot() async {
+    final reading = _latestSelectedHeartRateReading;
+    final bpm = reading?.beatsPerMinute ??
+        _latestSelectedHrBpm ??
+        _latestOpenEarableHrBpm;
+    if (bpm == null || !bpm.isFinite) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No valid heart-rate reading yet.')),
+      );
+      return null;
+    }
+
+    setState(() {
+      _restingHeartRateSnapshotBpm = bpm.round();
+      _restingHeartRateSnapshotSource = reading?.source.name ?? 'openEarable';
+      _restingHeartRateSnapshotAtUtc = DateTime.now().toUtc();
+    });
+    return bpm.round();
+  }
+
+  Future<void> _recordRestingHeartRateSnapshot() async {
+    await _captureRestingHeartRateSnapshot();
+  }
+
   TrialSessionMetadata _buildTrialSessionMetadata(
     RunSessionStateSnapshot snap,
   ) {
@@ -1046,6 +1093,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       heightCm: _settings.heightCm,
       weightKg: _settings.weightKg,
       restingHeartRateBpm: _settings.restingHeartRateBpm,
+      restingHeartRateSnapshotBpm: _restingHeartRateSnapshotBpm,
+      restingHeartRateSnapshotSource: _restingHeartRateSnapshotSource,
+      restingHeartRateSnapshotAtUtc: _restingHeartRateSnapshotAtUtc,
       enteredHrMax: _settings.measuredMaxHeartRate,
       estimatedHrMax: _settings.estimatedMaxHeartRate,
       usedHrMax: _settings.effectiveMaxHeartRate,
@@ -1151,6 +1201,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       polarHr: polarHr,
       polarHrAgeMs: null,
       polarConnected: widget.polarCompanionWearable != null,
+      polarRmssdMs: reading?.polarReading?.rmssdMs,
+      polarSdnnMs: reading?.polarReading?.sdnnMs,
       selectedHrSource: reading?.source.name,
       selectedHr: reading?.beatsPerMinute,
       openearableMinusPolarHr:
@@ -1354,7 +1406,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       return;
     }
     await recorder.stopCompleted(
-      feedback: feedback,
+      feedback: feedback ?? _trialFeedback,
       externalQuestionnaireStatus: _trialExternalQuestionnaireStatus,
     );
     _cancelTrialRawSubscriptions();
@@ -1586,8 +1638,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       );
       return;
     }
-    await _stopTrialRecordingCompleted(feedback);
+    _trialFeedback = feedback;
     _runSessionController?.completeSession();
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Widget _buildInterviewAudioCard(
@@ -1815,6 +1870,7 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     _runSessionController?.dispose();
     _cancelTrialRawSubscriptions();
     unawaited(_selectedHrSubscription?.cancel());
+    unawaited(_openEarableHrSubscription?.cancel());
     unawaited(_cadenceSubscription?.cancel());
     unawaited(_runSessionStateSub?.cancel());
     _adaptiveController = null;
@@ -2079,7 +2135,13 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         await Navigator.of(context).push<CadenceProfileSettings>(
       platformPageRoute<CadenceProfileSettings>(
         context: context,
-        builder: (context) => CadenceSettingsPage(initialSettings: _settings),
+        builder: (context) => CadenceSettingsPage(
+          initialSettings: _settings,
+          onRecordRestingHeartRateSnapshot:
+              _captureRestingHeartRateSnapshot,
+          restingHeartRateSnapshotLabel:
+              _restingHeartRateSnapshotLabel(),
+        ),
       ),
     );
     if (nextSettings == null || !mounted) {
@@ -2335,6 +2397,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     double? bpm, {
     required int sourceTimestamp,
     required bool highQuality,
+    List<int>? rrIntervalsMs,
+    double? rmssdMs,
+    double? sdnnMs,
   }) {
     final now = DateTime.now();
     if (bpm == null || !bpm.isFinite) {
@@ -2350,6 +2415,9 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
       receivedAt: now,
       isFresh: true,
       isHighQuality: highQuality,
+      rrIntervalsMs: rrIntervalsMs,
+      rmssdMs: rmssdMs,
+      sdnnMs: sdnnMs,
     );
   }
 
@@ -2367,10 +2435,12 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
 
       // Find the HeartRateSensor among available sensors
       HeartRateSensor? hrSensor;
+      HeartRateVariabilitySensor? hrvSensor;
       for (final sensor in sensors) {
         if (sensor is HeartRateSensor) {
           hrSensor = sensor;
-          break;
+        } else if (sensor is HeartRateVariabilitySensor) {
+          hrvSensor = sensor;
         }
       }
 
@@ -2378,15 +2448,38 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
         return Stream.empty();
       }
 
-      // Convert HeartRateSensorValue stream to HeartRateReading stream
-      return hrSensor.sensorStream.map<HeartRateReading>((sensorValue) {
-        final bpm = sensorValue.heartRateBpm.toDouble();
-        return _buildHeartRateReading(
-          bpm,
-          sourceTimestamp: sensorValue.timestamp,
-          highQuality: true,
+      final controller = StreamController<HeartRateReading>.broadcast();
+      StreamSubscription<HeartRateSensorValue>? hrSubscription;
+      StreamSubscription<HeartRateVariabilitySensorValue>? hrvSubscription;
+      HeartRateVariabilitySensorValue? latestHrv;
+
+      controller.onListen = () {
+        hrvSubscription = hrvSensor?.sensorStream.listen((value) {
+          latestHrv = value;
+        });
+        hrSubscription = hrSensor!.sensorStream.listen(
+          (sensorValue) {
+            final bpm = sensorValue.heartRateBpm.toDouble();
+            final hrv = latestHrv;
+            controller.add(
+              _buildHeartRateReading(
+                bpm,
+                sourceTimestamp: sensorValue.timestamp,
+                highQuality: true,
+                rrIntervalsMs: hrv?.rrIntervalsMs,
+                rmssdMs: hrv?.rmssd,
+                sdnnMs: hrv?.sdnn,
+              ),
+            );
+          },
+          onError: controller.addError,
         );
-      }).asBroadcastStream();
+      };
+      controller.onCancel = () async {
+        await hrSubscription?.cancel();
+        await hrvSubscription?.cancel();
+      };
+      return controller.stream;
     } catch (e) {
       // If sensor extraction fails, return empty stream
       return Stream.empty();
@@ -2571,6 +2664,8 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
                 _markExternalQuestionnaireCompleted,
             onSkipExternalQuestionnaire: _skipExternalQuestionnaire,
             onCompleteSession: _completeTrialSession,
+            onRecordRestingHeartRateSnapshot: _recordRestingHeartRateSnapshot,
+            restingHeartRateSnapshotLabel: _restingHeartRateSnapshotLabel(),
           ),
           if (_settings.interviewAudioEnabled &&
               (interviewAudioState != null &&
