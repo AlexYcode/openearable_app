@@ -330,14 +330,78 @@ class _RunSessionCardState extends State<RunSessionCard> {
       RunSessionPhase.cooldown,
     };
 
-    if (timedPhases.contains(snap.phase) && snap.remaining.inSeconds == 5) {
-      if (_lastPhaseEndCuePhase != snap.phase) {
-        _lastPhaseEndCuePhase = snap.phase;
-        unawaited(widget.cueService.playShortCountdownCue());
-      }
+    final cueDue = timedPhases.contains(snap.phase) &&
+        snap.remaining.inSeconds == 5 &&
+        _lastPhaseEndCuePhase != snap.phase;
+    if (cueDue) {
+      _lastPhaseEndCuePhase = snap.phase;
     }
 
     _orchestrateAudio(snap);
+    // Audio orchestration outside the pure model
+    final audio = widget.audioController;
+    Future<void>? silentAudioBeforeCue;
+    if (audio != null) {
+      switch (snap.phase) {
+        case RunSessionPhase.warmup:
+          if (widget.controller.config.musicDuringWarmup) {
+            unawaited(audio.play());
+          } else {
+            final pause = audio.pause();
+            if (cueDue) {
+              silentAudioBeforeCue = pause;
+            } else {
+              unawaited(pause);
+            }
+          }
+          break;
+        case RunSessionPhase.countdown:
+          // preserve warmup behavior
+          break;
+        case RunSessionPhase.targetRun:
+          if (snap.condition == StudyCondition.noAudio) {
+            final pause = audio.pause();
+            if (cueDue) {
+              silentAudioBeforeCue = pause;
+            } else {
+              unawaited(pause);
+            }
+          } else {
+            if (widget.controller.config.musicDuringTarget) {
+              unawaited(audio.play());
+            }
+          }
+          break;
+        case RunSessionPhase.cooldown:
+          if (widget.controller.config.musicDuringCooldown) {
+            unawaited(audio.play());
+          } else {
+            final pause = audio.pause();
+            if (cueDue) {
+              silentAudioBeforeCue = pause;
+            } else {
+              unawaited(pause);
+            }
+          }
+          break;
+        case RunSessionPhase.feedback:
+        case RunSessionPhase.completed:
+        case RunSessionPhase.earlyStopped:
+        case RunSessionPhase.setup:
+          unawaited(audio.pause());
+          break;
+      }
+    }
+
+    if (cueDue) {
+      try {
+        await silentAudioBeforeCue;
+      } catch (_) {
+        // Cue playback is independent from cadence audio; still notify the
+        // participant even if pausing the music backend failed.
+      }
+      unawaited(widget.cueService.playShortCountdownCue());
+    }
 
     if (mounted) setState(() {});
   }
