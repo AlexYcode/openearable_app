@@ -174,9 +174,20 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
   Widget build(BuildContext context) {
     final analysis = _analysis;
     final effectiveHrMax = widget.profileSettings.effectiveMaxHeartRate;
-    final proposedLow = _proposedZone.lowerBpmBound(effectiveHrMax);
-    final proposedHigh = _proposedZone.upperBpmBound(effectiveHrMax) ??
+    final restingHeartRateBpm = widget.profileSettings.restingHeartRateBpm;
+    final proposedLow = _proposedZone.lowerBpmBound(
+      effectiveHrMax,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
+    final proposedHigh = _proposedZone.upperBpmBound(
+          effectiveHrMax,
+          restingHeartRateBpm: restingHeartRateBpm,
+        ) ??
         effectiveHrMax.toDouble();
+    final proposedCenter = _proposedZone.targetCenterBpm(
+      effectiveHrMax,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
     final manualTarget = int.tryParse(_manualTargetController.text.trim());
 
     return Scaffold(
@@ -336,7 +347,7 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
                     const SizedBox(height: 8),
                     Text(
                       'Preview: ${proposedLow.round()}–${proposedHigh.round()} BPM; '
-                      'center ${_proposedZone.targetCenterBpm(effectiveHrMax).toStringAsFixed(1)} BPM.',
+                      'center ${proposedCenter.toStringAsFixed(1)} BPM.',
                     ),
                     const SizedBox(height: 12),
                     FilledButton.icon(

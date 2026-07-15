@@ -18,11 +18,11 @@ extension HeartRateZonePresentation on HeartRateZone {
       };
 
   String get description => switch (this) {
-        HeartRateZone.zone1 => '50-60% HRmax',
-        HeartRateZone.zone2 => '60-70% HRmax',
-        HeartRateZone.zone3 => '70-80% HRmax',
-        HeartRateZone.zone4 => '80-90% HRmax',
-        HeartRateZone.zone5 => '90% HRmax and above',
+        HeartRateZone.zone1 => '50-60% HR reserve',
+        HeartRateZone.zone2 => '60-70% HR reserve',
+        HeartRateZone.zone3 => '70-80% HR reserve',
+        HeartRateZone.zone4 => '80-90% HR reserve',
+        HeartRateZone.zone5 => '90% HR reserve and above',
       };
 
   double get lowerPercentage => switch (this) {
@@ -41,22 +41,62 @@ extension HeartRateZonePresentation on HeartRateZone {
         HeartRateZone.zone5 => null,
       };
 
-  double lowerBpmBound(int effectiveMaxHeartRate) =>
-      effectiveMaxHeartRate * lowerPercentage;
+  double _targetBpm(
+    int effectiveMaxHeartRate,
+    double intensity, {
+    int? restingHeartRateBpm,
+  }) {
+    final restingHeartRate = _validRestingHeartRate(restingHeartRateBpm);
+    final heartRateReserve = effectiveMaxHeartRate - restingHeartRate;
+    if (heartRateReserve <= 0) {
+      return effectiveMaxHeartRate * intensity;
+    }
+    return (heartRateReserve * intensity) + restingHeartRate;
+  }
 
-  double? upperBpmBound(int effectiveMaxHeartRate) {
+  double lowerBpmBound(
+    int effectiveMaxHeartRate, {
+    int? restingHeartRateBpm,
+  }) =>
+      _targetBpm(
+        effectiveMaxHeartRate,
+        lowerPercentage,
+        restingHeartRateBpm: restingHeartRateBpm,
+      );
+
+  double? upperBpmBound(
+    int effectiveMaxHeartRate, {
+    int? restingHeartRateBpm,
+  }) {
     final upper = upperPercentage;
     if (upper == null) {
       return null;
     }
-    return effectiveMaxHeartRate * upper;
+    return _targetBpm(
+      effectiveMaxHeartRate,
+      upper,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
   }
 
-  double targetCenterBpm(int effectiveMaxHeartRate) {
-    final lower = lowerBpmBound(effectiveMaxHeartRate);
-    final upper = upperBpmBound(effectiveMaxHeartRate);
+  double targetCenterBpm(
+    int effectiveMaxHeartRate, {
+    int? restingHeartRateBpm,
+  }) {
+    final lower = lowerBpmBound(
+      effectiveMaxHeartRate,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
+    final upper = upperBpmBound(
+      effectiveMaxHeartRate,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
     if (upper == null) {
-      return lower + (effectiveMaxHeartRate * 0.05);
+      return _targetBpm(
+        effectiveMaxHeartRate,
+        lowerPercentage + 0.05,
+        restingHeartRateBpm: restingHeartRateBpm,
+      );
     }
     return (lower + upper) / 2.0;
   }
@@ -65,14 +105,23 @@ extension HeartRateZonePresentation on HeartRateZone {
     final upper = upperPercentage;
     final lowerLabel = '${(lowerPercentage * 100).toStringAsFixed(0)}%';
     if (upper == null) {
-      return '$lowerLabel HRmax and above';
+      return '$lowerLabel HR reserve and above';
     }
-    return '$lowerLabel-${(upper * 100).toStringAsFixed(0)}% HRmax';
+    return '$lowerLabel-${(upper * 100).toStringAsFixed(0)}% HR reserve';
   }
 
-  String bpmRangeLabel(int effectiveMaxHeartRate) {
-    final lower = lowerBpmBound(effectiveMaxHeartRate).round();
-    final upper = upperBpmBound(effectiveMaxHeartRate)?.round();
+  String bpmRangeLabel(
+    int effectiveMaxHeartRate, {
+    int? restingHeartRateBpm,
+  }) {
+    final lower = lowerBpmBound(
+      effectiveMaxHeartRate,
+      restingHeartRateBpm: restingHeartRateBpm,
+    ).round();
+    final upper = upperBpmBound(
+      effectiveMaxHeartRate,
+      restingHeartRateBpm: restingHeartRateBpm,
+    )?.round();
     if (upper == null) {
       return '$lower BPM and above';
     }
@@ -80,12 +129,30 @@ extension HeartRateZonePresentation on HeartRateZone {
   }
 }
 
-HeartRateZone classifyHeartRateZone(double bpm, int effectiveMaxHeartRate) {
+int _validRestingHeartRate(int? restingHeartRateBpm) {
+  final restingHeartRate = restingHeartRateBpm;
+  if (restingHeartRate == null || restingHeartRate <= 0) {
+    return 0;
+  }
+  return restingHeartRate;
+}
+
+HeartRateZone classifyHeartRateZone(
+  double bpm,
+  int effectiveMaxHeartRate, {
+  int? restingHeartRateBpm,
+}) {
   if (!bpm.isFinite || bpm < 0 || effectiveMaxHeartRate <= 0) {
     return defaultTargetHeartRateZone;
   }
 
-  final ratio = bpm / effectiveMaxHeartRate;
+  final restingHeartRate = _validRestingHeartRate(restingHeartRateBpm);
+  final heartRateReserve = effectiveMaxHeartRate - restingHeartRate;
+  if (heartRateReserve <= 0) {
+    return defaultTargetHeartRateZone;
+  }
+
+  final ratio = (bpm - restingHeartRate) / heartRateReserve;
   if (ratio < 0.60) {
     return HeartRateZone.zone1;
   }
