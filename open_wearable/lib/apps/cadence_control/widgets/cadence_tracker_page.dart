@@ -1946,11 +1946,22 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
 
     final zone = _settings.targetHeartRateZone;
     final effectiveMaxHeartRate = _settings.effectiveMaxHeartRate;
-    final low = zone.lowerBpmBound(effectiveMaxHeartRate) - margin;
-    final high = (zone.upperBpmBound(effectiveMaxHeartRate) ??
+    final restingHeartRateBpm = _settings.restingHeartRateBpm;
+    final low = zone.lowerBpmBound(
+          effectiveMaxHeartRate,
+          restingHeartRateBpm: restingHeartRateBpm,
+        ) -
+        margin;
+    final high = (zone.upperBpmBound(
+              effectiveMaxHeartRate,
+              restingHeartRateBpm: restingHeartRateBpm,
+            ) ??
             effectiveMaxHeartRate.toDouble()) +
         margin;
-    final center = zone.targetCenterBpm(effectiveMaxHeartRate);
+    final center = zone.targetCenterBpm(
+      effectiveMaxHeartRate,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
 
     return (
       low: low,
@@ -2305,7 +2316,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
     final targetZone = _settings.targetHeartRateZone;
     final effectiveMaxHeartRate = _settings.effectiveMaxHeartRate;
     final manualOverride = _settings.manualTargetHeartRateBpm;
-    final targetCenterBpm = targetZone.targetCenterBpm(effectiveMaxHeartRate);
+    final restingHeartRateBpm = _settings.restingHeartRateBpm;
+    final targetCenterBpm = targetZone.targetCenterBpm(
+      effectiveMaxHeartRate,
+      restingHeartRateBpm: restingHeartRateBpm,
+    );
 
     return Card(
       child: Padding(
@@ -2335,11 +2350,17 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               'Active HRmax: $effectiveMaxHeartRate BPM (${_settings.hrMaxSource.serializedLabel})',
             ),
             Text(
+              'Resting HR: ${restingHeartRateBpm ?? 'not set'}${restingHeartRateBpm == null ? '' : ' BPM'}',
+            ),
+            Text(
               'Selected target zone: ${targetZone.label} (${targetZone.description})',
             ),
             Text('Zone percentage range: ${targetZone.percentageRangeLabel()}'),
             Text(
-              'Calculated BPM bounds: ${targetZone.bpmRangeLabel(effectiveMaxHeartRate)}',
+              'Calculated BPM bounds: ${targetZone.bpmRangeLabel(
+                effectiveMaxHeartRate,
+                restingHeartRateBpm: restingHeartRateBpm,
+              )}',
             ),
             Text('Target center: ${_formatBpmValue(targetCenterBpm)} BPM'),
             const SizedBox(height: 4),
@@ -2785,7 +2806,11 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             builder: (context, snapshot) {
               final bpm = snapshot.data;
               final zone = bpm != null && bpm.isFinite
-                  ? classifyHeartRateZone(bpm, _settings.effectiveMaxHeartRate)
+                  ? classifyHeartRateZone(
+                      bpm,
+                      _settings.effectiveMaxHeartRate,
+                      restingHeartRateBpm: _settings.restingHeartRateBpm,
+                    )
                       .label
                   : '--';
               return _MetricCard(

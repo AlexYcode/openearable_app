@@ -435,7 +435,10 @@ class _RunSessionCardState extends State<RunSessionCard> {
     final participant = widget.profileSettings.participantId;
     final zone = widget.profileSettings.targetHeartRateZone;
     final centerBpm = zone
-        .targetCenterBpm(widget.profileSettings.effectiveMaxHeartRate)
+        .targetCenterBpm(
+          widget.profileSettings.effectiveMaxHeartRate,
+          restingHeartRateBpm: widget.profileSettings.restingHeartRateBpm,
+        )
         .round();
 
     return Card(

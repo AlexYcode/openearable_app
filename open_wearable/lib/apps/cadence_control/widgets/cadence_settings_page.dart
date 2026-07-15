@@ -495,6 +495,10 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
     final previewSettings = _previewSettings();
     final targetZone = previewSettings.targetHeartRateZone;
     final activeMaxHeartRate = previewSettings.effectiveMaxHeartRate;
+    final targetCenterBpm = targetZone.targetCenterBpm(
+      activeMaxHeartRate,
+      restingHeartRateBpm: previewSettings.restingHeartRateBpm,
+    );
 
     return PlatformScaffold(
       appBar: PlatformAppBar(
@@ -925,12 +929,15 @@ class _CadenceSettingsPageState extends State<CadenceSettingsPage> {
                 _summaryRow(
                   context,
                   'Calculated BPM bounds',
-                  targetZone.bpmRangeLabel(activeMaxHeartRate),
+                  targetZone.bpmRangeLabel(
+                    activeMaxHeartRate,
+                    restingHeartRateBpm: previewSettings.restingHeartRateBpm,
+                  ),
                 ),
                 _summaryRow(
                   context,
                   'Target-center BPM',
-                  '${_formatBpmValue(targetZone.targetCenterBpm(activeMaxHeartRate))} BPM',
+                  '${_formatBpmValue(targetCenterBpm)} BPM',
                 ),
                 _summaryRow(
                   context,
