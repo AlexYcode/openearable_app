@@ -2523,94 +2523,17 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
             heartRateStream != null &&
             signalQualityStream != null;
 
-    return PlatformScaffold(
-      appBar: PlatformAppBar(
-        title: PlatformText('Cadence Control'),
-        trailingActions: [
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              switch (v) {
-                case 'session':
-                  // scroll/focus handled by UI; noop for now
-                  break;
-                case 'settings':
-                  _openSettings();
-                  break;
-                case 'analysis':
-                  _openSessionAnalysis();
-                  break;
-                case 'participant':
-                  _openSettings();
-                  break;
-                //TODO: re-enable export/share when implemented
-                //
-                // case 'export':
-                //   showDialog(
-                //     context: context,
-                //     builder: (_) => AlertDialog(
-                //       title: const Text('Export / share'),
-                //       content: const Text('Planned for Cycle 7'),
-                //     ),
-                //   );
-                //   break;
-                case 'debug':
-                  // toggle debug/test mode
-                  if (_runSessionController?.state.started == true) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Cannot toggle debug mode during an active session',
-                        ),
-                      ),
-                    );
-                  } else {
-                    _debugSessionMode = !_debugSessionMode;
-                    _createRunSessionController(_debugSessionMode);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          _debugSessionMode
-                              ? 'Debug session timings enabled'
-                              : 'Debug session timings disabled',
-                        ),
-                      ),
-                    );
-                  }
-                  break;
-                case 'about':
-                  showDialog(
-                    context: context,
-                    builder: (_) => AlertDialog(
-                      title: const Text('About'),
-                      content: const Text(
-                        'Research prototype. Not a medical device. Use under supervision.'
-                        'Uses sound assets from following artists from Freesound.org under their respective licenses:'
-                        'Alban Gogh, dcpixelwelt, ceton, kamhunt, onu23, looksmusic, thisisbeatkitchen, topsecretmusicnetwork, beetpro, sounduniversestudio',
-                      ),
-                    ),
-                  );
-                  break;
-              }
-            },
-            itemBuilder: (context) => const [
-              // PopupMenuItem(value: 'session', child: Text('Session')),
-              PopupMenuItem(value: 'settings', child: Text('Settings')),
-              PopupMenuItem(
-                value: 'analysis',
-                child: Text('Session Analysis'),
-              ),
-              // PopupMenuItem(
-              //   value: 'participant',
-              //   child: Text('Participant setup'),
-              // ),
-              // PopupMenuItem(value: 'export', child: Text('Export/share')),
-              PopupMenuItem(value: 'debug', child: Text('Debug/test mode')),
-              PopupMenuItem(
-                value: 'about',
-                child: Text('About / research disclaimer'),
-              ),
-            ],
-            icon: const Icon(Icons.more_vert_rounded),
+    return Scaffold(
+      endDrawer: _buildCadenceMenuDrawer(context),
+      appBar: AppBar(
+        title: const Text('Cadence Control'),
+        actions: [
+          Builder(
+            builder: (context) => IconButton(
+              tooltip: 'Menu',
+              icon: const Icon(Icons.menu),
+              onPressed: () => Scaffold.of(context).openEndDrawer(),
+            ),
           ),
         ],
       ),
@@ -2624,6 +2547,125 @@ class _CadenceControlPageState extends State<CadenceControlPage> {
               cadenceReadingStream,
               selectedHeartRateStream,
             ),
+    );
+  }
+
+  Widget _buildCadenceMenuDrawer(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    colorScheme.primary,
+                    colorScheme.primaryContainer,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Text(
+                  'Cadence Control',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        color: colorScheme.onPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('Settings'),
+              subtitle: const Text('Adjust profile and controller options'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _openSettings();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.analytics_outlined),
+              title: const Text('Session Analysis'),
+              subtitle: const Text('Review stored trial sessions'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _openSessionAnalysis();
+              },
+            ),
+            SwitchListTile.adaptive(
+              secondary: const Icon(Icons.bug_report_outlined),
+              title: const Text('Debug/Test Mode'),
+              subtitle: Text(
+                _debugSessionMode
+                    ? 'Debug timings are enabled'
+                    : 'Use production session timings',
+              ),
+              value: _debugSessionMode,
+              onChanged: (value) {
+                Navigator.of(context).pop();
+                _toggleDebugSessionMode(value);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: const Text('About'),
+              subtitle: const Text('Research disclaimer and credits'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _showAboutDialog();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toggleDebugSessionMode(bool enabled) {
+    if (_runSessionController?.state.started == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cannot toggle debug mode during an active session',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _debugSessionMode = enabled;
+    });
+    _createRunSessionController(_debugSessionMode);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _debugSessionMode
+              ? 'Debug session timings enabled'
+              : 'Debug session timings disabled',
+        ),
+      ),
+    );
+  }
+
+  void _showAboutDialog() {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('About'),
+        content: const Text(
+          'This app is part of a research study on cadence and heart rate control. \n\n'
+          'Research prototype. Not a medical device. Use under supervision. \n\n'
+          'Uses sound assets from following artists from Freesound.org under their respective licenses: \n'
+          'Alban Gogh, dcpixelwelt, ceton, kamhunt, onu23, looksmusic, thisisbeatkitchen, topsecretmusicnetwork, beetpro, sounduniversestudio',
+        ),
+      ),
     );
   }
 
