@@ -16,6 +16,8 @@ class SelectEarableView extends StatefulWidget {
     Wearable,
     SensorConfigurationProvider,
   ) startApp;
+
+  /// Launches with the selected wearable and all devices eligible for this app.
   final Future<Widget> Function(
     Wearable,
     List<Wearable>,
@@ -305,7 +307,7 @@ class _SelectEarableViewState extends State<SelectEarableView> {
       final app = await (widget.startAppWithContext != null
           ? widget.startAppWithContext!(
               selectedWearable,
-              compatibleWearables,
+              selectableWearables,
               sensorConfigProvider,
             )
           : widget.startApp(

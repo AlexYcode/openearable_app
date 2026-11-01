@@ -22,24 +22,21 @@
 - Provides:
   - Compatibility-safe wearable picker for app flows.
 
-// TODO: update
-## `CadenceTrackerPage` (`lib/apps/heart_tracker/widgets/cadence_tracker_page.dart`)
+## `CadenceControlPage` (`lib/apps/cadence_control/widgets/cadence_tracker_page.dart`)
 - Needs:
-  - Constructor inputs:
-    - `wearable`
-    - `ppgSensor` (required)
-    - `accelerometer` (required, tbd)
-    - optional optical temperature sensors
-    - optional Polar HR & IMU
+  - A primary `wearable` with sensor streaming capability.
+  - Optional PPG, accelerometer, gyroscope, and optical temperature sensors.
+  - An optional Polar companion for chest-strap heart rate; Polar-only mode is supported.
   - `SensorConfigurationProvider` in scope.
 - Does:
-  - Configures required sensor streaming settings on enter.
-  - Builds generic PPG processing pipeline.
-  - Produces heart-rate/HRV/signal-quality streams for UI charts.
+  - Uses `SelectEarableView.startAppWithContext` to choose a primary device and companion from wearables that satisfy the app's device-family and capability requirements.
+  - Configures sensor streaming and produces cadence, heart-rate, HRV, and signal-quality streams.
+  - Coordinates run sessions, music/metronome output, feedback, and trial recording.
+  - Applies each session audio output mode once and waits for disabled audio backends before playing a phase-end cue.
   - Restores/turns off configured streaming settings on dispose (best effort).
 - Provides:
-  - Heart metrics visualization and quality feedback workflow.
-
+  - Cadence visualization, HR-guided tempo adaptation, and recorded session analysis.
+  - Session folder selection using the static `FilePicker.getDirectoryPath` API.
 
 ## `HeartTrackerPage` (`lib/apps/heart_tracker/widgets/heart_tracker_page.dart`)
 - Needs:

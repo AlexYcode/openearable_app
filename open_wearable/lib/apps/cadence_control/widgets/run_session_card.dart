@@ -337,76 +337,26 @@ class _RunSessionCardState extends State<RunSessionCard> {
       _lastPhaseEndCuePhase = snap.phase;
     }
 
-    _orchestrateAudio(snap);
-    // Audio orchestration outside the pure model
-    final audio = widget.audioController;
-    Future<void>? silentAudioBeforeCue;
-    if (audio != null) {
-      switch (snap.phase) {
-        case RunSessionPhase.warmup:
-          if (widget.controller.config.musicDuringWarmup) {
-            unawaited(audio.play());
-          } else {
-            final pause = audio.pause();
-            if (cueDue) {
-              silentAudioBeforeCue = pause;
-            } else {
-              unawaited(pause);
-            }
-          }
-          break;
-        case RunSessionPhase.countdown:
-          // preserve warmup behavior
-          break;
-        case RunSessionPhase.targetRun:
-          if (snap.condition == StudyCondition.noAudio) {
-            final pause = audio.pause();
-            if (cueDue) {
-              silentAudioBeforeCue = pause;
-            } else {
-              unawaited(pause);
-            }
-          } else {
-            if (widget.controller.config.musicDuringTarget) {
-              unawaited(audio.play());
-            }
-          }
-          break;
-        case RunSessionPhase.cooldown:
-          if (widget.controller.config.musicDuringCooldown) {
-            unawaited(audio.play());
-          } else {
-            final pause = audio.pause();
-            if (cueDue) {
-              silentAudioBeforeCue = pause;
-            } else {
-              unawaited(pause);
-            }
-          }
-          break;
-        case RunSessionPhase.feedback:
-        case RunSessionPhase.completed:
-        case RunSessionPhase.earlyStopped:
-        case RunSessionPhase.setup:
-          unawaited(audio.pause());
-          break;
-      }
-    }
+    // Apply the output mode once. Keep its completion so a phase-end cue waits
+    // for disabled music and metronome backends to become silent.
+    final audioReady = _orchestrateAudio(snap);
 
     if (cueDue) {
       try {
-        await silentAudioBeforeCue;
+        await audioReady;
       } catch (_) {
         // Cue playback is independent from cadence audio; still notify the
         // participant even if pausing the music backend failed.
       }
       unawaited(widget.cueService.playShortCountdownCue());
+    } else {
+      unawaited(audioReady);
     }
 
     if (mounted) setState(() {});
   }
 
-  void _orchestrateAudio(RunSessionStateSnapshot snap) {
+  Future<void> _orchestrateAudio(RunSessionStateSnapshot snap) {
     final bool active = switch (snap.phase) {
       RunSessionPhase.warmup => widget.controller.config.musicDuringWarmup,
       RunSessionPhase.countdown => _lastAudioActive,
@@ -420,7 +370,7 @@ class _RunSessionCardState extends State<RunSessionCard> {
         false,
     };
     _lastAudioActive = active;
-    _applyAudioIntent(
+    return _applyAudioIntent(
       active && snap.condition != StudyCondition.noAudio
           ? widget.profileSettings.audioOutputMode
           : CadenceAudioOutputMode.off,
@@ -429,14 +379,15 @@ class _RunSessionCardState extends State<RunSessionCard> {
 
   bool _lastAudioActive = false;
 
-  void _applyAudioIntent(CadenceAudioOutputMode mode) {
+  Future<void> _applyAudioIntent(CadenceAudioOutputMode mode) async {
     final audio = widget.audioController;
     final metronome = widget.metronomeController;
     final wantsAudio = mode.wantsAssetAudio;
     final wantsMetronome = mode.wantsMetronome;
+    final changes = <Future<void>>[];
 
     if (audio != null) {
-      unawaited(
+      changes.add(
         (wantsAudio ? audio.play() : audio.pause()).catchError((error) {
           widget.onAudioWarning
               ?.call('Asset audio state change failed: $error');
@@ -447,7 +398,7 @@ class _RunSessionCardState extends State<RunSessionCard> {
     }
 
     if (metronome != null) {
-      unawaited(
+      changes.add(
         (wantsMetronome ? metronome.play() : metronome.pause()).catchError(
           (error) {
             widget.onAudioWarning?.call(
@@ -459,6 +410,8 @@ class _RunSessionCardState extends State<RunSessionCard> {
     } else if (wantsMetronome) {
       widget.onAudioWarning?.call('Metronome expected but unavailable.');
     }
+
+    await Future.wait(changes);
   }
 
   String _formatDuration(Duration d) {

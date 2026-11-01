@@ -113,7 +113,7 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
   }
 
   Future<void> _pickFolder() async {
-    final path = await FilePicker.platform.getDirectoryPath(
+    final path = await FilePicker.getDirectoryPath(
       dialogTitle: 'Select cadence-control session folder',
     );
     if (path == null || !mounted) return;
@@ -204,9 +204,13 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
                   SegmentedButton<bool>(
                     segments: const [
                       ButtonSegment(
-                          value: true, label: Text('Current participant'),),
+                        value: true,
+                        label: Text('Current participant'),
+                      ),
                       ButtonSegment(
-                          value: false, label: Text('All participants'),),
+                        value: false,
+                        label: Text('All participants'),
+                      ),
                     ],
                     selected: {_currentParticipantOnly},
                     onSelectionChanged: (selection) {
@@ -249,10 +253,11 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
           ),
           if (_loading)
             const Center(
-                child: Padding(
-              padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(),
-            ),),
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              ),
+            ),
           if (_error != null)
             Card(
               color: Theme.of(context).colorScheme.errorContainer,
@@ -263,14 +268,18 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
             ),
           if (!_loading && _sessions.isEmpty && _error == null)
             const Card(
-                child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No session recordings found in this location.'),
-            ),),
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No session recordings found in this location.'),
+              ),
+            ),
           if (analysis != null) ...[
             _sessionOverview(context, analysis),
             _metricsCard(
-                context, 'Target-run metrics', analysis.targetRunMetrics,),
+              context,
+              'Target-run metrics',
+              analysis.targetRunMetrics,
+            ),
             ExpansionTile(
               title: const Text('Whole-session metrics'),
               subtitle: const Text('Includes warmup and cooldown'),
@@ -313,19 +322,23 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Target for next session',
-                        style: Theme.of(context).textTheme.titleMedium,),
+                    Text(
+                      'Target for next session',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<HeartRateZone>(
                       initialValue: _proposedZone,
                       decoration:
                           const InputDecoration(labelText: 'Proposed zone'),
                       items: HeartRateZone.values
-                          .map((zone) => DropdownMenuItem(
-                                value: zone,
-                                child:
-                                    Text('${zone.label} · ${zone.description}'),
-                              ),)
+                          .map(
+                            (zone) => DropdownMenuItem(
+                              value: zone,
+                              child:
+                                  Text('${zone.label} · ${zone.description}'),
+                            ),
+                          )
                           .toList(),
                       onChanged: (value) {
                         if (value != null) {
@@ -374,35 +387,48 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Session overview',
-              style: Theme.of(context).textTheme.titleMedium,),
-          Text('Participant: ${analysis.descriptor.participantId}'),
-          Text('Condition: ${analysis.descriptor.condition ?? 'Unknown'}'),
-          Text('Started: ${_date(analysis.descriptor.startedAtUtc)}'),
-          Text(
-              'Duration: ${(analysis.durationSeconds / 60).toStringAsFixed(1)} min',),
-          Text('Samples: ${analysis.samples.length}'),
-          for (final entry in analysis.phaseDurationsSeconds.entries)
-            Text('${entry.key}: ${entry.value.round()} s'),
-          for (final warning in analysis.warnings)
-            Text(warning,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),),
-        ],),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Session overview',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text('Participant: ${analysis.descriptor.participantId}'),
+            Text('Condition: ${analysis.descriptor.condition ?? 'Unknown'}'),
+            Text('Started: ${_date(analysis.descriptor.startedAtUtc)}'),
+            Text(
+              'Duration: ${(analysis.durationSeconds / 60).toStringAsFixed(1)} min',
+            ),
+            Text('Samples: ${analysis.samples.length}'),
+            for (final entry in analysis.phaseDurationsSeconds.entries)
+              Text('${entry.key}: ${entry.value.round()} s'),
+            for (final warning in analysis.warnings)
+              Text(
+                warning,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _metricsCard(
-      BuildContext context, String title, TrialSessionMetrics metrics,) {
+    BuildContext context,
+    String title,
+    TrialSessionMetrics metrics,
+  ) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          _metricsTable(context, metrics),
-        ],),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            _metricsTable(context, metrics),
+          ],
+        ),
       ),
     );
   }
@@ -429,16 +455,22 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
         ],
         rows: rows.map((row) {
           final stats = row.$2;
-          return DataRow(cells: [
-            DataCell(Text(row.$1)),
-            DataCell(Text(_number(stats.minimum))),
-            DataCell(Text(_number(stats.mean))),
-            DataCell(Text(_number(stats.maximum))),
-            DataCell(Text('${stats.validCount} / ${stats.excludedCount}')),
-            DataCell(Text(stats.rawMinimum == null
-                ? 'No data'
-                : '${_number(stats.rawMinimum)}–${_number(stats.rawMaximum)}',),),
-          ],);
+          return DataRow(
+            cells: [
+              DataCell(Text(row.$1)),
+              DataCell(Text(_number(stats.minimum))),
+              DataCell(Text(_number(stats.mean))),
+              DataCell(Text(_number(stats.maximum))),
+              DataCell(Text('${stats.validCount} / ${stats.excludedCount}')),
+              DataCell(
+                Text(
+                  stats.rawMinimum == null
+                      ? 'No data'
+                      : '${_number(stats.rawMinimum)}–${_number(stats.rawMaximum)}',
+                ),
+              ),
+            ],
+          );
         }).toList(),
       ),
     );
@@ -454,21 +486,26 @@ class _SessionAnalysisPageState extends State<SessionAnalysisPage> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Column(children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          Wrap(
-            spacing: 8,
-            children: ['selected', 'openearable', 'polar']
-                .map((source) => FilterChip(
+        child: Column(
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            Wrap(
+              spacing: 8,
+              children: ['selected', 'openearable', 'polar']
+                  .map(
+                    (source) => FilterChip(
                       label: Text(
-                          source == 'openearable' ? 'OpenEarable' : source,),
+                        source == 'openearable' ? 'OpenEarable' : source,
+                      ),
                       selected: series.contains(source),
                       onSelected: (value) => onToggle(source, value),
-                    ),)
-                .toList(),
-          ),
-          chart,
-        ],),
+                    ),
+                  )
+                  .toList(),
+            ),
+            chart,
+          ],
+        ),
       ),
     );
   }
